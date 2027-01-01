@@ -6,6 +6,7 @@ import UIKit
 struct BatonLockIOSApp: App {
     @StateObject private var unlockModel = UnlockModel()
     @StateObject private var createModel = CreateVaultModel()
+    @StateObject private var personalModel = PersonalVaultIOSModel()
     @StateObject private var wallet = SavedKeyWallet()
     @State private var mode: BatonLockMode = .unlock
 
@@ -21,6 +22,7 @@ struct BatonLockIOSApp: App {
             ContentView(
                 unlockModel: unlockModel,
                 createModel: createModel,
+                personalModel: personalModel,
                 wallet: wallet,
                 mode: $mode
             )
@@ -32,7 +34,7 @@ struct BatonLockIOSApp: App {
                     return
                 }
                 #endif
-                if createModel.hasPendingDeliverySession {
+                if createModel.hasPendingDeliverySession || personalModel.hasPendingKeys {
                     mode = .create
                 }
             }
@@ -60,10 +62,21 @@ struct BatonLockIOSApp: App {
             if host == "setup" || host == "update" {
                 do {
                     let manifest = try BatonSetupManifest.load(fromSetupURL: url)
-                    createModel.requestLoadManifest(manifest)
+                    if manifest.isPersonal {
+                        personalModel.loadPersonalManifest(manifest)
+                    } else {
+                        createModel.requestLoadManifest(manifest)
+                    }
                     mode = .create
                 } catch {
                     createModel.errorMessage = error.localizedDescription
+                    mode = .create
+                }
+                return
+            }
+            if host == "personal-uploaded" {
+                if let cb = BatonSetupManifest.parsePersonalUploadedCallback(from: url),
+                   personalModel.confirmHostedUpload(setId: cb.setId, handoffId: cb.handoffId) {
                     mode = .create
                 }
                 return
@@ -95,7 +108,18 @@ struct BatonLockIOSApp: App {
 
         let ext = url.pathExtension.lowercased()
         if ext == "batonsetup" {
-            createModel.importSetupFile(at: url)
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let loaded = try BatonSetupManifest.load(from: url)
+                if loaded.isPersonal {
+                    personalModel.loadPersonalManifest(loaded)
+                } else {
+                    createModel.requestLoadManifest(loaded)
+                }
+            } catch {
+                createModel.errorMessage = error.localizedDescription
+            }
             mode = .create
         } else if ext == "age" {
             mode = .unlock

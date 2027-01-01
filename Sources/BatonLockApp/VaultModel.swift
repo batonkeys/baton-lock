@@ -83,11 +83,13 @@ enum VaultStage {
     case vaultUpdatedDone(VaultUpdatedResult)
     case keysDistributedDone(setId: String)
     case unlockedDone(ExtractResult)
+    case unlockedNoteDone(InMemoryNote, sourceArchiveURL: URL)
 }
 
 @MainActor
 @Observable
 final class VaultModel {
+    let personal = PersonalVaultModel()
     var activeProcess: AppProcess = .lock
     var stage: VaultStage = .idle
     var unlockMethod: UnlockMethod = .recoveryKeys
@@ -524,6 +526,13 @@ final class VaultModel {
     }
 
     func handleIncoming(urls: [URL]) {
+        if let personalUploaded = urls.first(where: { $0.scheme?.lowercased() == "batonlock" && $0.host?.lowercased() == "personal-uploaded" }) {
+            if let cb = BatonSetupManifest.parsePersonalUploadedCallback(from: personalUploaded) {
+                _ = personal.confirmHostedUpload(setId: cb.setId, handoffId: cb.handoffId)
+            }
+            return
+        }
+
         if let uploadedLink = urls.first(where: { $0.scheme?.lowercased() == "batonlock" && $0.host?.lowercased() == "uploaded" }) {
             if let confirmedId = BatonSetupManifest.parseUploadedSetId(from: uploadedLink) {
                 confirmUpload(setId: confirmedId)
@@ -546,6 +555,11 @@ final class VaultModel {
             }
             do {
                 let manifest = try BatonSetupManifest.load(fromSetupURL: setupLink)
+                if manifest.isPersonal {
+                    personal.loadPersonalManifest(manifest)
+                    NSApp.activate(ignoringOtherApps: true)
+                    return
+                }
                 destroyAllEphemeralDirectories()
                 setupManifest = manifest
                 standaloneCustomMode = false
@@ -581,6 +595,10 @@ final class VaultModel {
         if let setupURL = setupURLs.first {
             do {
                 let manifest = try BatonSetupManifest.load(from: setupURL)
+                if manifest.isPersonal {
+                    personal.loadPersonalManifest(manifest)
+                    return
+                }
                 setupManifest = manifest
                 standaloneCustomMode = false
                 activeProcess = .lock
@@ -707,7 +725,12 @@ final class VaultModel {
             guard !isWorking && !hasUndistributedKeys else { return }
             retainScopedSources([url])
             do {
-                setupManifest = try BatonSetupManifest.load(from: url)
+                let loaded = try BatonSetupManifest.load(from: url)
+                if loaded.isPersonal {
+                    personal.loadPersonalManifest(loaded)
+                    return
+                }
+                setupManifest = loaded
                 standaloneCustomMode = false
                 activeProcess = .lock
                 clearError()
@@ -1236,6 +1259,31 @@ final class VaultModel {
             secretBytes = recovered
         }
 
+        // True in-memory Private Note path (<= 1 MiB ciphertext): decrypt and inspect
+        // strictly in RAM BEFORE prompting for a destination folder or touching disk.
+        let inMemoryThresholdBytes: UInt64 = 1_048_576
+        if summary.archiveSize <= inMemoryThresholdBytes {
+            var localKey = secretBytes
+            defer { ShamirSecretSharing.zeroize(&localKey) }
+            do {
+                let ctData = try Data(contentsOf: summary.url)
+                var plainZip = try AgeCrypto.decrypt(ctData, secretBytes: localKey)
+                defer { AgeCrypto.zeroizeData(&plainZip) }
+                if let note = try ZipArchiveReader.extractSingleTextNoteInMemory(from: plainZip) {
+                    AgeCrypto.zeroizeData(&plainZip)
+                    ShamirSecretSharing.zeroize(&localKey)
+                    releaseScopedSources()
+                    clearSecrets()
+                    errorMessage = nil
+                    stage = .unlockedNoteDone(note, sourceArchiveURL: summary.url)
+                    return
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+        }
+
         let panel = NSOpenPanel()
         panel.title = "Choose Folder for Unlocked Files"
         panel.prompt = "Unlock Here"
@@ -1344,6 +1392,20 @@ final class VaultModel {
                     model.errorMessage = error.localizedDescription
                     model.stage = .unlockingReady(summary)
                 }
+            }
+        }
+    }
+
+    func saveUnlockedNoteToDisk(_ note: InMemoryNote) {
+        let panel = NSSavePanel()
+        panel.title = "Save Unlocked Note"
+        panel.nameFieldStringValue = ZipArchiveWriter.sanitizeNoteFilename(note.filename)
+        panel.allowedContentTypes = [.plainText]
+        if panel.runModal() == .OK, let dst = panel.url {
+            do {
+                try Data(note.text.utf8).write(to: dst, options: .atomic)
+            } catch {
+                errorMessage = error.localizedDescription
             }
         }
     }

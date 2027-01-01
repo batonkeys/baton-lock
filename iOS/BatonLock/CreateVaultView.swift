@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 struct CreateVaultView: View {
     @ObservedObject var model: CreateVaultModel
+    var onStartPersonal: (() -> Void)? = nil
+    var onLoadPersonalManifest: ((BatonSetupManifest) -> Void)? = nil
     var onSwitchToUnlock: () -> Void
 
     @State private var showSetupImporter = false
@@ -85,7 +87,22 @@ struct CreateVaultView: View {
             allowsMultipleSelection: false
         ) { result in
             if case .success(let urls) = result, let url = urls.first {
-                model.importSetupFile(at: url)
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let loaded = try BatonSetupManifest.load(from: url)
+                    if loaded.isPersonal {
+                        if let handler = onLoadPersonalManifest {
+                            handler(loaded)
+                        } else {
+                            model.errorMessage = "Personal Vault setup files must be opened in Personal Vault mode."
+                        }
+                    } else {
+                        model.requestLoadManifest(loaded)
+                    }
+                } catch {
+                    model.errorMessage = error.localizedDescription
+                }
             }
         }
         .fileImporter(
@@ -196,6 +213,30 @@ struct CreateVaultView: View {
             .padding(16)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Heirloom.vellum))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
+
+            if let onStartPersonal {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("PERSONAL VAULT · N OF M KEYS")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .tracking(1.0)
+                        .foregroundStyle(Heirloom.brass)
+                    Text("Create an offline Personal Vault")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Heirloom.ink)
+                    Text("Split seed phrases or private backups across any n of m keys. No check-ins, no account required.")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Heirloom.muted)
+                    Button {
+                        onStartPersonal()
+                    } label: {
+                        Label("Create Personal Vault (n of m)", systemImage: "key.horizontal.fill")
+                    }
+                    .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
+                }
+                .padding(16)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Heirloom.vellum))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
+            }
         }
     }
 

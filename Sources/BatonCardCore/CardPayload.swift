@@ -64,6 +64,8 @@ public enum BatonCardPayload {
     public static let supportedVersions: [String] = [version, legacyVersion]
     public static let checkLength = 6
     public static let verifierLength = 10
+    public static let fingerprintLength = 26 // 128 bits in Crockford Base32 (ceil(128 / 5) = 26)
+    public static let fingerprintPrefix = "DMS4FP"
     public static let secretByteLength = 32
     public static let shareByteLength = 33
 
@@ -87,9 +89,76 @@ public enum BatonCardPayload {
     }
 
     /// Non-secret verifier binding a DMS4 (PQ) or legacy DMS3 (X25519) card set to its public key.
+    /// Note: 10 Crockford chars = 50 bits; used as a fast set-mismatch sanity check only.
     public static func cardVerifier(setId: String, publicKey: String) -> String {
         let prefix = AgeCrypto.isValidPQPublicKey(publicKey) ? "DMS4-verifier" : "DMS3-verifier"
         return sha256Base32("\(prefix)|\(setId)|\(publicKey)", length: verifierLength)
+    }
+
+    /// 128-bit second-preimage-resistant public-key fingerprint for verifying Personal Vault
+    /// update keys against printed Key PDFs without changing the DMS4 card wire format.
+    /// First 16 bytes (128 bits) of SHA-256("DMS4-pk-fp|<setId>|<publicKey>"), encoded as
+    /// 26 uppercase Crockford Base32 characters.
+    public static func publicKeyFingerprint(setId: String, publicKey: String) -> String {
+        let input = Array("DMS4-pk-fp|\(setId)|\(publicKey)".utf8)
+        let digest = Array(SHA256.hash(data: input))
+        let first16 = Array(digest.prefix(16))
+        return CrockfordBase32.encode(first16) // 16 bytes -> 26 Crockford Base32 chars
+    }
+
+    /// Formats a 26-char Crockford Base32 fingerprint into readable 4-char groups.
+    public static func formatFingerprint(_ fp: String) -> String {
+        let clean = normalize(fp)
+        var parts: [String] = []
+        var idx = clean.startIndex
+        while idx < clean.endIndex {
+            let end = clean.index(idx, offsetBy: 4, limitedBy: clean.endIndex) ?? clean.endIndex
+            parts.append(String(clean[idx..<end]))
+            idx = end
+        }
+        return parts.joined(separator: "-")
+    }
+
+    /// Selectable-text update verification code printed on Personal Vault Key PDFs.
+    public static func fingerprintCode(setId: String, publicKey: String) -> String {
+        let fp = formatFingerprint(publicKeyFingerprint(setId: setId, publicKey: publicKey))
+        return "\(fingerprintPrefix)/\(setId)/\(fp)"
+    }
+
+    /// Parses either `DMS4FP/<SETID>/<26-CHAR-FP>` or a raw 26-char Crockford Base32 fingerprint.
+    public static func parseFingerprintCode(_ raw: String) -> (setId: String?, fingerprint: String)? {
+        let norm = normalize(raw)
+        if norm.contains("/") {
+            let parts = norm.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 3,
+                  parts[0] == fingerprintPrefix,
+                  isBase32(parts[1], exactLength: 8),
+                  isBase32(parts[2], exactLength: fingerprintLength) else {
+                return nil
+            }
+            return (setId: parts[1], fingerprint: parts[2])
+        }
+        guard isBase32(norm, exactLength: fingerprintLength) else { return nil }
+        return (setId: nil, fingerprint: norm)
+    }
+
+    /// Verifies that `publicKey` matches an independently supplied 128-bit fingerprint code
+    /// (from a printed Personal Vault Key PDF) for `setId`.
+    public static func verifyPublicKeyFingerprint(
+        setId: String,
+        publicKey: String,
+        fingerprintInput: String
+    ) -> Bool {
+        guard isBase32(setId, exactLength: 8),
+              AgeCrypto.isValidPublicKey(publicKey),
+              let parsed = parseFingerprintCode(fingerprintInput) else {
+            return false
+        }
+        if let codeSetId = parsed.setId, codeSetId != setId {
+            return false
+        }
+        let expected = publicKeyFingerprint(setId: setId, publicKey: publicKey)
+        return constantTimeEqual(parsed.fingerprint, expected)
     }
 
     private static func constantTimeEqual(_ a: String, _ b: String) -> Bool {

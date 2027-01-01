@@ -793,6 +793,33 @@ public enum AgeCrypto {
         return out
     }
 
+    public static func zeroizeData(_ data: inout Data) {
+        guard !data.isEmpty else { return }
+        data.withUnsafeMutableBytes { buf in
+            if let base = buf.baseAddress {
+                _ = memset_s(base, buf.count, 0, buf.count)
+            }
+        }
+    }
+
+    public static func sha256Hex(of data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public static func sha256Hex(fileAt url: URL) throws -> (size: UInt64, sha256: String) {
+        let fh = try FileHandle(forReadingFrom: url)
+        defer { try? fh.close() }
+        var hasher = SHA256()
+        var total: UInt64 = 0
+        while true {
+            guard let chunk = try fh.read(upToCount: chunkSize), !chunk.isEmpty else { break }
+            hasher.update(data: chunk)
+            total &+= UInt64(chunk.count)
+        }
+        let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return (total, digest)
+    }
+
     public static func decrypt(_ ciphertext: Data, secretBytes: [UInt8]) throws -> Data {
         let header = try parseHeader(from: ciphertext)
         let fileKey = try unwrapFileKey(header: header, secretBytes: secretBytes)
@@ -808,6 +835,10 @@ public enum AgeCrypto {
         )
 
         var out = Data()
+        var succeeded = false
+        defer {
+            if !succeeded { zeroizeData(&out) }
+        }
         var pos = header.payloadOffset + 16
         var counter: UInt64 = 0
         while pos < ciphertext.count {
@@ -820,12 +851,13 @@ public enum AgeCrypto {
             let tag = ciphertext[ctEnd..<(pos + chunkLen)]
             let nonce = try makeStreamNonce(counter: counter, isFinal: isLast)
             let box = try ChaChaPoly.SealedBox(nonce: nonce, ciphertext: ct, tag: tag)
-            let plain: Data
+            var plain: Data
             do {
                 plain = try ChaChaPoly.open(box, using: payloadKey)
             } catch {
                 throw AgeError.authenticationFailed
             }
+            defer { zeroizeData(&plain) }
             if isLast && counter > 0 && plain.isEmpty {
                 throw AgeError.authenticationFailed
             }
@@ -833,6 +865,7 @@ public enum AgeCrypto {
             pos += chunkLen
             counter += 1
         }
+        succeeded = true
         return out
     }
 

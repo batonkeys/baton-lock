@@ -1,10 +1,11 @@
 import Foundation
 
-/// Baton Keys hosted archive limits (mirrors shared/zip-directory.js exactly).
+/// Vault archive limits (4 GiB archive cap, 256 KiB Private Note cap).
 public enum BatonZipLimits {
-    public static let maxArchiveBytes: UInt64 = 4_000_000_000 // 4 GB (decimal, matches HOSTED_MAX_BYTES)
+    public static let maxArchiveBytes: UInt64 = 4_294_967_296 // 4 GiB
     public static let maxEntries: Int = 65_534                // 0xFFFF is Zip64 marker
     public static let maxCentralDirectoryBytes: UInt64 = 32 * 1024 * 1024
+    public static let maxPrivateNoteBytes: Int = 256 * 1024   // 256 KiB hard UTF-8 cap
 }
 
 public enum ZipWriteError: Error, LocalizedError {
@@ -691,6 +692,170 @@ public enum ZipArchiveWriter {
         succeeded = true
 
         return WriteResult(archiveURL: destinationURL, archiveSize: finalSize, fileCount: records.count)
+    }
+
+    /// Packs small in-memory entries (such as a Private Note) into a standard
+    /// unencrypted `.zip` archive entirely in RAM — zero temporary files written
+    /// to disk. Intended for immediate in-memory `AgeCrypto.encrypt`.
+    public static func writePlainInMemory(
+        entries: [(name: String, data: Data)],
+        modDate: Date = Date()
+    ) throws -> Data {
+        guard !entries.isEmpty else { throw ZipWriteError.noFiles }
+        guard entries.count <= BatonZipLimits.maxEntries else {
+            throw ZipWriteError.tooManyEntries(entries.count)
+        }
+
+        struct PlainMemRecord {
+            let nameBytes: [UInt8]
+            let dosTime: UInt16
+            let dosDate: UInt16
+            let crc32: UInt32
+            let compSize: UInt32
+            let uncompSize: UInt32
+            let localHeaderOffset: UInt32
+            let method: UInt16
+        }
+
+        let (dosTime, dosDate) = dosDateTime(modDate)
+        var out = Data()
+        var records: [PlainMemRecord] = []
+        records.reserveCapacity(entries.count)
+
+        for entry in entries {
+            let cleanName = sanitizeInMemoryEntryName(entry.name)
+            let nameBytes = Array(cleanName.utf8)
+            var rawBytes = Array(entry.data)
+            defer {
+                rawBytes.withUnsafeMutableBytes { buf in
+                    if let base = buf.baseAddress { _ = memset_s(base, buf.count, 0, buf.count) }
+                }
+            }
+            let crc = CRC32.update(0, bytes: rawBytes)
+            let uncompCount = rawBytes.count
+
+            let ext = (cleanName as NSString).pathExtension.lowercased()
+            let shouldStore = rawBytes.isEmpty || precompressedExtensions.contains(ext)
+            var method: UInt16 = shouldStore ? 0 : 8
+            var payload = Data()
+            if method == 8 {
+                let deflater = try RawDeflater()
+                try deflater.feed(rawBytes, finish: true) { chunk in
+                    payload.append(contentsOf: chunk)
+                }
+                if payload.count >= rawBytes.count {
+                    method = 0
+                    payload = Data(rawBytes)
+                }
+            } else {
+                payload = Data(rawBytes)
+            }
+            defer {
+                payload.withUnsafeMutableBytes { buf in
+                    if let base = buf.baseAddress { _ = memset_s(base, buf.count, 0, buf.count) }
+                }
+            }
+
+            let headerOffset = out.count
+            guard headerOffset < Int(UInt32.max),
+                  payload.count < Int(UInt32.max),
+                  uncompCount < Int(UInt32.max) else {
+                throw ZipWriteError.archiveTooLarge(UInt64(out.count + payload.count))
+            }
+
+            var lh = Data(capacity: 30 + nameBytes.count)
+            appendU32(&lh, 0x04034b50)
+            appendU16(&lh, 20)
+            appendU16(&lh, 0x0800)
+            appendU16(&lh, method)
+            appendU16(&lh, dosTime)
+            appendU16(&lh, dosDate)
+            appendU32(&lh, crc)
+            appendU32(&lh, UInt32(payload.count))
+            appendU32(&lh, UInt32(uncompCount))
+            appendU16(&lh, UInt16(nameBytes.count))
+            appendU16(&lh, 0)
+            lh.append(contentsOf: nameBytes)
+
+            out.append(lh)
+            out.append(payload)
+
+            records.append(PlainMemRecord(
+                nameBytes: nameBytes,
+                dosTime: dosTime,
+                dosDate: dosDate,
+                crc32: crc,
+                compSize: UInt32(payload.count),
+                uncompSize: UInt32(uncompCount),
+                localHeaderOffset: UInt32(headerOffset),
+                method: method
+            ))
+        }
+
+        let cdOffset = out.count
+        var cdData = Data()
+        for rec in records {
+            appendU32(&cdData, 0x02014b50)
+            appendU16(&cdData, 0x0314)
+            appendU16(&cdData, 20)
+            appendU16(&cdData, 0x0800)
+            appendU16(&cdData, rec.method)
+            appendU16(&cdData, rec.dosTime)
+            appendU16(&cdData, rec.dosDate)
+            appendU32(&cdData, rec.crc32)
+            appendU32(&cdData, rec.compSize)
+            appendU32(&cdData, rec.uncompSize)
+            appendU16(&cdData, UInt16(rec.nameBytes.count))
+            appendU16(&cdData, 0)
+            appendU16(&cdData, 0)
+            appendU16(&cdData, 0)
+            appendU16(&cdData, 0)
+            appendU32(&cdData, 0x81A4_0000)
+            appendU32(&cdData, rec.localHeaderOffset)
+            cdData.append(contentsOf: rec.nameBytes)
+        }
+
+        guard UInt64(out.count + cdData.count + 22) <= BatonZipLimits.maxArchiveBytes else {
+            throw ZipWriteError.archiveTooLarge(UInt64(out.count + cdData.count + 22))
+        }
+        out.append(cdData)
+
+        var eocd = Data(capacity: 22)
+        appendU32(&eocd, 0x06054b50)
+        appendU16(&eocd, 0)
+        appendU16(&eocd, 0)
+        appendU16(&eocd, UInt16(records.count))
+        appendU16(&eocd, UInt16(records.count))
+        appendU32(&eocd, UInt32(cdData.count))
+        appendU32(&eocd, UInt32(cdOffset))
+        appendU16(&eocd, 0)
+        out.append(eocd)
+        return out
+    }
+
+    public static func sanitizeNoteFilename(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowed = trimmed.unicodeScalars.filter {
+            ($0.value >= 48 && $0.value <= 57) || // 0-9
+            ($0.value >= 65 && $0.value <= 90) || // A-Z
+            ($0.value >= 97 && $0.value <= 122) || // a-z
+            $0 == "-" || $0 == "_" || $0 == "."
+        }
+        var name = String(String.UnicodeScalarView(allowed))
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if name.isEmpty { name = "secret-note.txt" }
+        if !name.lowercased().hasSuffix(".txt") {
+            name += ".txt"
+        }
+        return name
+    }
+
+    private static func sanitizeInMemoryEntryName(_ raw: String) -> String {
+        let stripped = raw.replacingOccurrences(of: "\\", with: "/")
+            .split(separator: "/")
+            .filter { !$0.isEmpty && $0 != "." && $0 != ".." }
+            .joined(separator: "/")
+        return stripped.isEmpty ? "secret-note.txt" : stripped
     }
 
     // MARK: - Helpers

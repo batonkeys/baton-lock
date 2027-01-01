@@ -52,6 +52,18 @@ public struct ExtractResult: Sendable {
     public let totalBytes: UInt64
 }
 
+public struct InMemoryNote: Sendable, Equatable {
+    public let filename: String
+    public let text: String
+    public let byteCount: Int
+
+    public init(filename: String, text: String, byteCount: Int) {
+        self.filename = filename
+        self.text = text
+        self.byteCount = byteCount
+    }
+}
+
 /// Streaming WinZip AE-2 / AE-1 (AES-256) archive inspector, verifier, and
 /// zip-slip-safe extractor.
 public enum ZipArchiveReader {
@@ -422,6 +434,171 @@ public enum ZipArchiveReader {
 
         completed = true
         return ExtractResult(destinationURL: destinationURL, fileCount: filesDone, totalBytes: totalBytes)
+    }
+
+    /// Inspects an in-memory decrypted plain `.zip` buffer without touching disk.
+    /// If the archive contains a single valid UTF-8 `.txt` file within strict safety
+    /// bounds (zip-slip, zip-bomb, entry count, CRC-32), returns the note text;
+    /// otherwise returns `nil` so callers fall back to normal folder extraction.
+    public static func extractSingleTextNoteInMemory(
+        from zipData: Data,
+        maxEntries: Int = 10,
+        maxUncompressedBytes: Int = 2 * 1024 * 1024,
+        maxNoteBytes: Int = BatonZipLimits.maxPrivateNoteBytes
+    ) throws -> InMemoryNote? {
+        var bytes = Array(zipData)
+        defer {
+            bytes.withUnsafeMutableBytes { buf in
+                if let base = buf.baseAddress { _ = memset_s(base, buf.count, 0, buf.count) }
+            }
+        }
+        let entries = try parseDirectoryInMemory(bytes)
+        guard entries.count <= maxEntries else { return nil }
+
+        // Validate every entry path (zip-slip guard) before doing anything else.
+        let dummyBase = "/baton-mem-root"
+        for e in entries {
+            try validateSafePath(e.name, under: dummyBase)
+        }
+
+        let files = entries.filter { !$0.isDirectory }
+        guard files.count == 1, let entry = files.first else { return nil }
+        guard entry.name.lowercased().hasSuffix(".txt") else { return nil }
+        guard (entry.flags & 1) == 0 else {
+            throw ZipReadError.unsupportedFormat("Entry '\(entry.name)' is unexpectedly password-encrypted.")
+        }
+        guard entry.method == 0 || entry.method == 8 else { return nil }
+        guard Int(entry.uncompSize) <= maxUncompressedBytes,
+              Int(entry.uncompSize) <= maxNoteBytes else {
+            return nil
+        }
+
+        let off = Int(entry.localOffset)
+        guard off >= 0, off + 30 <= bytes.count, u32(bytes, off) == 0x04034b50 else {
+            throw ZipReadError.corrupted("Bad local header signature.")
+        }
+        let nameLen = Int(u16(bytes, off + 26))
+        let extraLen = Int(u16(bytes, off + 28))
+        let dataStart = off + 30 + nameLen + extraLen
+        let dataEnd = dataStart + Int(entry.compSize)
+        guard dataStart >= 0, dataEnd <= bytes.count else {
+            throw ZipReadError.corrupted("Local entry data past EOF.")
+        }
+
+        var compSlice = Array(bytes[dataStart..<dataEnd])
+        defer {
+            compSlice.withUnsafeMutableBytes { buf in
+                if let base = buf.baseAddress { _ = memset_s(base, buf.count, 0, buf.count) }
+            }
+        }
+        var plainBytes: [UInt8] = []
+        plainBytes.reserveCapacity(Int(entry.uncompSize))
+        defer {
+            plainBytes.withUnsafeMutableBytes { buf in
+                if let base = buf.baseAddress { _ = memset_s(base, buf.count, 0, buf.count) }
+            }
+        }
+
+        var runningCRC: UInt32 = 0
+        func appendPlain(_ chunk: [UInt8]) throws {
+            guard plainBytes.count + chunk.count <= Int(entry.uncompSize),
+                  plainBytes.count + chunk.count <= maxUncompressedBytes,
+                  plainBytes.count + chunk.count <= maxNoteBytes else {
+                throw ZipReadError.corrupted("Entry '\(entry.name)' exceeds declared size.")
+            }
+            runningCRC = CRC32.update(runningCRC, bytes: chunk)
+            plainBytes.append(contentsOf: chunk)
+        }
+
+        if entry.method == 8 {
+            let inflater = try RawInflater()
+            try inflater.feed(compSlice, emit: appendPlain)
+            try inflater.finish()
+        } else {
+            try appendPlain(compSlice)
+        }
+
+        guard plainBytes.count == Int(entry.uncompSize) else {
+            throw ZipReadError.corrupted("Extracted size mismatch for '\(entry.name)'.")
+        }
+        guard runningCRC == entry.crc32 else {
+            throw ZipReadError.corrupted("CRC mismatch for '\(entry.name)'.")
+        }
+        guard let text = String(bytes: plainBytes, encoding: .utf8) else {
+            return nil
+        }
+        return InMemoryNote(filename: entry.name, text: text, byteCount: plainBytes.count)
+    }
+
+    private static func parseDirectoryInMemory(_ bytes: [UInt8]) throws -> [Entry] {
+        guard bytes.count >= 22 else { throw ZipReadError.notAZip }
+        let searchStart = max(0, bytes.count - 65_557)
+        var eocdPos = -1
+        for i in stride(from: bytes.count - 22, through: searchStart, by: -1) {
+            if u32(bytes, i) == 0x06054b50 && i + 22 + Int(u16(bytes, i + 20)) == bytes.count {
+                eocdPos = i
+                break
+            }
+        }
+        guard eocdPos >= 0 else { throw ZipReadError.notAZip }
+
+        let count = Int(u16(bytes, eocdPos + 10))
+        let cdSize = Int(u32(bytes, eocdPos + 12))
+        let cdOffset = Int(u32(bytes, eocdPos + 16))
+        if count == 0xffff || cdSize == Int(0xffffffff) || cdOffset == Int(0xffffffff) {
+            throw ZipReadError.unsupportedFormat("Zip64 archives are not supported.")
+        }
+        guard cdOffset >= 0, cdSize >= 0, cdOffset + cdSize == eocdPos else {
+            throw ZipReadError.corrupted("Archive directory offsets don't match.")
+        }
+
+        var entries: [Entry] = []
+        entries.reserveCapacity(count)
+        var p = cdOffset
+        let cdEnd = cdOffset + cdSize
+        while p < cdEnd {
+            guard p + 46 <= cdEnd, u32(bytes, p) == 0x02014b50 else {
+                throw ZipReadError.corrupted("Invalid central directory entry.")
+            }
+            let flags = u16(bytes, p + 8)
+            let method = u16(bytes, p + 10)
+            let crc32 = u32(bytes, p + 16)
+            let compSize = u32(bytes, p + 20)
+            let uncompSize = u32(bytes, p + 24)
+            let nameLen = Int(u16(bytes, p + 28))
+            let extraLen = Int(u16(bytes, p + 30))
+            let commentLen = Int(u16(bytes, p + 32))
+            let localOffset = u32(bytes, p + 42)
+            let next = p + 46 + nameLen + extraLen + commentLen
+            guard next <= cdEnd else { throw ZipReadError.corrupted("Truncated directory entry.") }
+
+            let nameSlice = Array(bytes[(p + 46)..<(p + 46 + nameLen)])
+            guard let name = String(bytes: nameSlice, encoding: .utf8) else {
+                throw ZipReadError.corrupted("Non-UTF-8 entry filename.")
+            }
+            let extra = Array(bytes[(p + 46 + nameLen)..<(p + 46 + nameLen + extraLen)])
+            let aes = parseAESExtra(extra)
+            let isDir = name.hasSuffix("/") && compSize == 0 && uncompSize == 0
+
+            entries.append(Entry(
+                name: name,
+                flags: flags,
+                method: method,
+                crc32: crc32,
+                compSize: compSize,
+                uncompSize: uncompSize,
+                localOffset: localOffset,
+                aesVersion: aes?.version,
+                aesStrength: aes?.strength,
+                aesMethod: aes?.method,
+                isDirectory: isDir
+            ))
+            p = next
+        }
+        guard entries.count == count else {
+            throw ZipReadError.corrupted("Entry count mismatch.")
+        }
+        return entries
     }
 
     // MARK: - Internal parsing

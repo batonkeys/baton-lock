@@ -217,4 +217,45 @@ struct BatonZipCoreTests {
         #expect(try String(contentsOf: outDir.appendingPathComponent("My Vault/notes.txt"), encoding: .utf8) == text)
         #expect(try Data(contentsOf: outDir.appendingPathComponent("My Vault/photo.jpg")) == bin)
     }
+
+    @Test("In-memory Private Note round-trip writes zero files to disk and enforces zip-slip & size bounds")
+    func inMemoryPrivateNoteRoundTripAndGuards() throws {
+        let seedNote = """
+        abandon abandon abandon abandon abandon abandon
+        abandon abandon abandon abandon abandon about
+        passphrase: heirloom-test-phrase
+        derivation: m/84'/0'/0'
+        """
+        let noteBytes = Data(seedNote.utf8)
+        let zipData = try ZipArchiveWriter.writePlainInMemory(entries: [(name: "secret-note.txt", data: noteBytes)])
+        #expect(!zipData.isEmpty)
+
+        let extracted = try ZipArchiveReader.extractSingleTextNoteInMemory(from: zipData)
+        #expect(extracted?.filename == "secret-note.txt")
+        #expect(extracted?.text == seedNote)
+        #expect(extracted?.byteCount == noteBytes.count)
+
+        // Multi-file archive returns nil (falls back to normal folder extraction)
+        let multiZip = try ZipArchiveWriter.writePlainInMemory(entries: [
+            (name: "a.txt", data: Data("one".utf8)),
+            (name: "b.txt", data: Data("two".utf8)),
+        ])
+        #expect(try ZipArchiveReader.extractSingleTextNoteInMemory(from: multiZip) == nil)
+
+        // Note exceeding maxNoteBytes returns nil (does not extract in memory)
+        #expect(try ZipArchiveReader.extractSingleTextNoteInMemory(from: zipData, maxNoteBytes: 10) == nil)
+
+        // Zip-slip inside in-memory ZIP is rejected
+        var poisoned = try ZipArchiveWriter.writePlainInMemory(entries: [(name: "safe1.txt", data: Data("hi".utf8))])
+        let needle = Data("safe1.txt".utf8)
+        let replacement = Data("../up.txt".utf8)
+        var searchStart = poisoned.startIndex
+        while let range = poisoned.range(of: needle, in: searchStart..<poisoned.endIndex) {
+            poisoned.replaceSubrange(range, with: replacement)
+            searchStart = range.upperBound
+        }
+        #expect(throws: ZipReadError.unsafePath("../up.txt")) {
+            _ = try ZipArchiveReader.extractSingleTextNoteInMemory(from: poisoned)
+        }
+    }
 }

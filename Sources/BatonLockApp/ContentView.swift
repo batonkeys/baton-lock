@@ -296,23 +296,31 @@ struct ContentView: View {
                 )
 
             Group {
-                switch model.stage {
-                case .idle:
-                    idleView
-                case .lockingReady(let selection):
-                    lockSetupView(selection: selection)
-                case .unlockingReady(let summary):
-                    unlockSetupView(summary: summary)
-                case .working(let mode, let fraction, let currentFile, let filesDone, let totalFiles):
-                    workingView(mode: mode, fraction: fraction, currentFile: currentFile, filesDone: filesDone, totalFiles: totalFiles)
-                case .vaultCreatedDone(let result):
-                    vaultCreatedDoneView(result: result)
-                case .vaultUpdatedDone(let result):
-                    vaultUpdatedDoneView(result: result)
-                case .keysDistributedDone(let setId):
-                    keysDistributedDoneView(setId: setId)
-                case .unlockedDone(let result):
-                    unlockedDoneView(result: result)
+                if model.personal.isActive {
+                    PersonalVaultStudioView(model: model.personal) {
+                        model.activeProcess = .lock
+                    }
+                } else {
+                    switch model.stage {
+                    case .idle:
+                        idleView
+                    case .lockingReady(let selection):
+                        lockSetupView(selection: selection)
+                    case .unlockingReady(let summary):
+                        unlockSetupView(summary: summary)
+                    case .working(let mode, let fraction, let currentFile, let filesDone, let totalFiles):
+                        workingView(mode: mode, fraction: fraction, currentFile: currentFile, filesDone: filesDone, totalFiles: totalFiles)
+                    case .vaultCreatedDone(let result):
+                        vaultCreatedDoneView(result: result)
+                    case .vaultUpdatedDone(let result):
+                        vaultUpdatedDoneView(result: result)
+                    case .keysDistributedDone(let setId):
+                        keysDistributedDoneView(setId: setId)
+                    case .unlockedDone(let result):
+                        unlockedDoneView(result: result)
+                    case .unlockedNoteDone(let note, let archiveURL):
+                        unlockedNoteDoneView(note: note, archiveURL: archiveURL)
+                    }
                 }
             }
             .padding(22)
@@ -322,6 +330,7 @@ struct ContentView: View {
     // MARK: - Stage 1: Two Clear Processes (Create Vault | Open Vault)
 
     private var showTopSwitcher: Bool {
+        if model.personal.isActive { return false }
         if case .idle = model.stage, !(model.activeProcess == .lock && model.setupManifest != nil) {
             return true
         }
@@ -329,6 +338,7 @@ struct ContentView: View {
     }
 
     private var activeHandoffStep: Int? {
+        if model.personal.isActive { return nil }
         switch model.stage {
         case .idle:
             guard model.activeProcess == .lock, !model.standaloneCustomMode else { return nil }
@@ -570,12 +580,21 @@ struct ContentView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Button {
-                    model.openBatonKeysSetupInBrowser()
-                } label: {
-                    Text("Start on batonkeys.com ↗")
+                HStack(spacing: 10) {
+                    Button {
+                        model.openBatonKeysSetupInBrowser()
+                    } label: {
+                        Text("Inheritance Vault (batonkeys.com) ↗")
+                    }
+                    .buttonStyle(EmeraldPillButtonStyle())
+
+                    Button {
+                        model.personal.startStandalone()
+                    } label: {
+                        Text("Personal Vault (n of m)")
+                    }
+                    .buttonStyle(VellumPillButtonStyle())
                 }
-                .buttonStyle(EmeraldPillButtonStyle())
                 .padding(.top, 4)
 
                 HStack(spacing: 10) {
@@ -652,7 +671,7 @@ struct ContentView: View {
             dropZoneBox(
                 icon: model.isTargeted ? "arrow.down.doc.fill" : "key.horizontal.fill",
                 title: model.isTargeted ? "Release to inspect" : "Drop an encrypted vault\nand recovery Key PDFs",
-                subtitle: "Combines trustees’ keys in memory and unlocks your vault privately on this Mac—no internet, no clipboard."
+                subtitle: "Combines recovery keys in memory and unlocks your vault privately on this Mac—no internet, no clipboard."
             )
 
             HStack(spacing: 10) {
@@ -1821,6 +1840,49 @@ struct ContentView: View {
     }
 
     // MARK: - Stage 6: Unlocked Done
+
+    private func unlockedNoteDoneView(note: InMemoryNote, archiveURL: URL) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("UNLOCKED IN MEMORY · ZERO FILES WRITTEN")
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(1.0)
+                        .foregroundStyle(Heirloom.emerald)
+                    Text(note.filename)
+                        .font(Heirloom.serif(19, weight: .semibold))
+                        .foregroundStyle(Heirloom.ink)
+                }
+                Spacer()
+                Text("\(note.byteCount) B")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Heirloom.subtle)
+            }
+
+            ScrollView {
+                Text(note.text)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Heirloom.ink)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .background(RoundedRectangle(cornerRadius: 10).fill(Heirloom.parchment))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Heirloom.emeraldLine, lineWidth: 1))
+
+            HStack(spacing: 10) {
+                Button("Save File to Disk…") {
+                    model.saveUnlockedNoteToDisk(note)
+                }
+                .buttonStyle(VellumPillButtonStyle())
+                Spacer()
+                Button("Close & Wipe from Memory") {
+                    model.reset()
+                }
+                .buttonStyle(EmeraldPillButtonStyle())
+            }
+        }
+    }
 
     private func unlockedDoneView(result: ExtractResult) -> some View {
         VStack(spacing: 16) {

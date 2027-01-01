@@ -72,6 +72,23 @@ public enum KeyCardPDF {
         "\(createdDate)-batonkeys-\(nameSlug(holderName)).pdf"
     }
 
+    /// Collision-free deterministic filename for a Personal Vault Key PDF:
+    /// `YYYY-MM-DD-batonlock-<SETID>-key-<i>[-<label-slug>].pdf`.
+    public static func personalFilename(
+        createdDate: String,
+        setId: String,
+        keyIndex: Int,
+        label: String? = nil
+    ) -> String {
+        let cleanSet = setId.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        let trimmedLabel = label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let labelPart = trimmedLabel.isEmpty ? "" : "-\(nameSlug(trimmedLabel))"
+        if cleanSet.isEmpty {
+            return "\(createdDate)-batonlock-key-\(keyIndex)\(labelPart).pdf"
+        }
+        return "\(createdDate)-batonlock-\(cleanSet)-key-\(keyIndex)\(labelPart).pdf"
+    }
+
     private static let months = [
         "January", "February", "March", "April", "May", "June",
         "July", "August", "September", "October", "November", "December",
@@ -458,6 +475,393 @@ public enum KeyCardPDF {
         // Attach a real clickable PDF URI annotation (using current flipped CTM, which CGContext.setURL maps cleanly).
         if let keyURL = URL(string: "https://batonkeys.com/key") {
             ctx.setURL(keyURL as CFURL, for: linkRectFlipped)
+        }
+
+        ctx.endPDFPage()
+        ctx.closePDF()
+
+        return pdfData as Data
+    }
+
+    /// Generates an A4 Heirloom Personal Vault Key PDF (strictly ONE QR code per page
+    /// for 100% single-QR compatibility with jsQR / offline HTML and iOS Vision camera,
+    /// plus selectable-text 128-bit `DMS4FP/...` update verification code).
+    public static func renderPersonal(
+        vaultName: String,
+        keyIndex: Int,
+        totalKeys: Int,
+        threshold: Int,
+        keyLabel: String?,
+        setId: String,
+        createdDate: String,
+        publicKey: String,
+        payload: String
+    ) throws -> Data {
+        guard let qrCGImage = makeQRCodeImage(payload: payload) else {
+            throw CardError.badFormat("Could not generate QR code for recovery key.")
+        }
+
+        let pdfData = NSMutableData()
+        var mediaBox = CGRect(x: 0, y: 0, width: pageW, height: pageH)
+        guard let consumer = CGDataConsumer(data: pdfData as CFMutableData),
+              let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else {
+            throw CardError.badFormat("Could not initialize PDF context.")
+        }
+
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let white = CGColor(colorSpace: cs, components: [1, 1, 1, 1])!
+        let ink = CGColor(colorSpace: cs, components: [0.090, 0.086, 0.078, 1])!
+        let muted = CGColor(colorSpace: cs, components: [0.330, 0.320, 0.295, 1])!
+        let subtle = CGColor(colorSpace: cs, components: [0.470, 0.455, 0.420, 1])!
+        let emerald = CGColor(colorSpace: cs, components: [0.106, 0.329, 0.251, 1])!
+        let brass = CGColor(colorSpace: cs, components: [0.490, 0.376, 0.153, 1])!
+        let hairline = CGColor(colorSpace: cs, components: [0.805, 0.785, 0.735, 1])!
+        let softBox = CGColor(colorSpace: cs, components: [0.972, 0.966, 0.949, 1])!
+        let emeraldSoft = CGColor(colorSpace: cs, components: [0.922, 0.961, 0.941, 1])!
+        let emeraldLine = CGColor(colorSpace: cs, components: [0.710, 0.835, 0.776, 1])!
+
+        let cleanVaultName: String = {
+            let trimmed = vaultName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { return "Personal Vault" }
+            return String(trimmed.prefix(60))
+        }()
+        let cleanLabel = keyLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let textW = pageW - margin * 2
+
+        ctx.beginPDFPage(nil)
+        ctx.translateBy(x: 0, y: pageH)
+        ctx.scaleBy(x: 1, y: -1)
+
+        // Top emerald heirloom accent bar
+        ctx.setFillColor(emerald)
+        ctx.fill(CGRect(x: 0, y: 0, width: pageW, height: 6))
+
+        var y: CGFloat = 38
+
+        // Header row
+        drawKeyMark(in: ctx, rect: CGRect(x: margin, y: y, width: 24, height: 24), emerald: emerald, white: white)
+        drawText(
+            "Baton Lock",
+            in: ctx,
+            rect: CGRect(x: margin + 32, y: y + 2, width: 170, height: 22),
+            font: CTFontCreateWithName("Georgia-Bold" as CFString, 16, nil),
+            color: emerald
+        )
+        drawText(
+            "Set \(setId)   ·   Issued \(humanDate(createdDate))",
+            in: ctx,
+            rect: CGRect(x: margin + 200, y: y + 6, width: textW - 200, height: 16),
+            font: CTFontCreateWithName("Helvetica" as CFString, 9.5, nil),
+            color: muted,
+            alignment: .right
+        )
+
+        y += 38
+        ctx.setStrokeColor(hairline)
+        ctx.setLineWidth(0.9)
+        ctx.move(to: CGPoint(x: margin, y: y))
+        ctx.addLine(to: CGPoint(x: pageW - margin, y: y))
+        ctx.strokePath()
+        y += 20
+
+        // Eyebrow & Vault title
+        drawText(
+            "PERSONAL VAULT KEY",
+            in: ctx,
+            rect: CGRect(x: margin, y: y, width: textW, height: 14),
+            font: CTFontCreateWithName("Helvetica-Bold" as CFString, 9.5, nil),
+            color: brass
+        )
+        y += 16
+
+        let titleH = drawWrappedText(
+            cleanVaultName,
+            in: ctx,
+            x: margin,
+            y: y,
+            width: textW,
+            font: CTFontCreateWithName("Georgia" as CFString, 25, nil),
+            color: ink,
+            lineHeight: 30
+        )
+        y += max(34, titleH + 2)
+
+        // Subtitle row: Key i of m [· Label] + emerald quorum pill + print-safe cue
+        let subtitlePrefix = cleanLabel.isEmpty
+            ? "Key \(keyIndex) of \(totalKeys)"
+            : "Key \(keyIndex) of \(totalKeys) · \(cleanLabel)"
+        let subFont = CTFontCreateWithName("Helvetica-Bold" as CFString, 13.5, nil)
+        let subAttr = CFAttributedStringCreate(nil, subtitlePrefix as CFString, [
+            kCTFontAttributeName: subFont,
+            kCTForegroundColorAttributeName: ink,
+        ] as CFDictionary)!
+        let subFramesetter = CTFramesetterCreateWithAttributedString(subAttr)
+        let subSize = CTFramesetterSuggestFrameSizeWithConstraints(
+            subFramesetter, CFRange(location: 0, length: 0), nil,
+            CGSize(width: textW * 0.56, height: 48), nil
+        )
+        let subH = max(20, ceil(subSize.height) + 4)
+        drawText(
+            subtitlePrefix,
+            in: ctx,
+            rect: CGRect(x: margin, y: y, width: textW * 0.56, height: subH),
+            font: subFont,
+            color: ink
+        )
+
+        let pillText = threshold == totalKeys
+            ? "All \(totalKeys) keys required"
+            : "Any \(threshold) of \(totalKeys) unlock"
+        let pillFont = CTFontCreateWithName("Helvetica-Bold" as CFString, 8.5, nil)
+        let pillW: CGFloat = 98
+        let pillH: CGFloat = 17
+        let pillX = min(margin + ceil(subSize.width) + 10, margin + textW * 0.57)
+        let pillRect = CGRect(x: pillX, y: y + 1, width: pillW, height: pillH)
+        ctx.setFillColor(emeraldSoft)
+        ctx.addPath(CGPath(roundedRect: pillRect, cornerWidth: pillH / 2, cornerHeight: pillH / 2, transform: nil))
+        ctx.fillPath()
+        ctx.setStrokeColor(emeraldLine)
+        ctx.setLineWidth(0.75)
+        ctx.addPath(CGPath(roundedRect: pillRect, cornerWidth: pillH / 2, cornerHeight: pillH / 2, transform: nil))
+        ctx.strokePath()
+        drawText(
+            pillText,
+            in: ctx,
+            rect: CGRect(x: pillRect.minX, y: pillRect.minY + 3.2, width: pillRect.width, height: 12),
+            font: pillFont,
+            color: emerald,
+            alignment: .center
+        )
+
+        drawText(
+            "Keep private · Safe to print",
+            in: ctx,
+            rect: CGRect(x: margin + textW * 0.65, y: y + 3, width: textW * 0.35, height: 16),
+            font: CTFontCreateWithName("Helvetica" as CFString, 9.2, nil),
+            color: subtle,
+            alignment: .right
+        )
+        y += subH + 12
+
+        // QR + Numbered Slashed-Zero Fallback Card (STRICTLY ONE QR CODE ON THE ENTIRE PAGE)
+        let payloadLines = BatonCardPayload.groupPayload(payload)
+        let qrPad: CGFloat = 16
+        let lineStep: CGFloat = 16.5
+        let codeBlockH = CGFloat(payloadLines.count) * lineStep + 66
+        let boxH = max(qrSize + qrPad * 2, codeBlockH + qrPad * 2)
+        let boxRect = CGRect(x: margin, y: y, width: textW, height: boxH)
+
+        ctx.setFillColor(softBox)
+        ctx.addPath(CGPath(roundedRect: boxRect, cornerWidth: 10, cornerHeight: 10, transform: nil))
+        ctx.fillPath()
+        ctx.setStrokeColor(hairline)
+        ctx.setLineWidth(1.0)
+        ctx.addPath(CGPath(roundedRect: boxRect, cornerWidth: 10, cornerHeight: 10, transform: nil))
+        ctx.strokePath()
+
+        let qrOuter = CGRect(x: margin + qrPad, y: y + (boxH - qrSize) / 2, width: qrSize, height: qrSize)
+        ctx.setFillColor(white)
+        ctx.addPath(CGPath(roundedRect: qrOuter, cornerWidth: 6, cornerHeight: 6, transform: nil))
+        ctx.fillPath()
+        ctx.setStrokeColor(hairline)
+        ctx.setLineWidth(0.75)
+        ctx.addPath(CGPath(roundedRect: qrOuter, cornerWidth: 6, cornerHeight: 6, transform: nil))
+        ctx.strokePath()
+
+        drawVectorQRCode(from: qrCGImage, in: ctx, rect: qrOuter.insetBy(dx: 10, dy: 10))
+
+        let wordsX = margin + qrPad + qrSize + 20
+        let wordsW = pageW - margin - qrPad - wordsX
+        var wy = y + qrPad + 2
+
+        drawText(
+            "SCAN WHEN NEEDED",
+            in: ctx,
+            rect: CGRect(x: wordsX, y: wy, width: wordsW, height: 13),
+            font: CTFontCreateWithName("Helvetica-Bold" as CFString, 8.5, nil),
+            color: emerald
+        )
+        wy += 15
+
+        let introH = drawWrappedText(
+            "Scan with the free Baton Lock app, or type this code manually (spaces don’t matter):",
+            in: ctx,
+            x: wordsX,
+            y: wy,
+            width: wordsW,
+            font: CTFontCreateWithName("Helvetica" as CFString, 9.5, nil),
+            color: muted,
+            lineHeight: 13
+        )
+        wy += introH + 10
+
+        let numFont = CTFontCreateWithName("Menlo-Regular" as CFString, 8.5, nil)
+        let monoFont = CTFontCreateWithName("Menlo-Regular" as CFString, 9.5, nil)
+        for (idx, line) in payloadLines.enumerated() {
+            drawText(
+                "\(idx + 1)",
+                in: ctx,
+                rect: CGRect(x: wordsX, y: wy + 0.5, width: 14, height: 14),
+                font: numFont,
+                color: subtle
+            )
+            drawText(
+                line,
+                in: ctx,
+                rect: CGRect(x: wordsX + 16, y: wy, width: wordsW - 16, height: 15),
+                font: monoFont,
+                color: ink
+            )
+            wy += lineStep
+        }
+
+        let keyFormatLabel = payload.uppercased().hasPrefix("DMS3/") ? "DMS3" : "DMS4"
+        drawText(
+            "Set \(setId) · Open \(keyFormatLabel) key format",
+            in: ctx,
+            rect: CGRect(x: wordsX, y: boxRect.maxY - qrPad - 12, width: wordsW, height: 13),
+            font: CTFontCreateWithName("Helvetica" as CFString, 8.5, nil),
+            color: subtle
+        )
+
+        y += boxH + 12
+
+        // Selectable-text 128-bit update verification code (NEVER a second QR code)
+        let fpCode = BatonCardPayload.fingerprintCode(setId: setId, publicKey: publicKey)
+        let fpBoxH: CGFloat = 32
+        let fpRect = CGRect(x: margin, y: y, width: textW, height: fpBoxH)
+        ctx.setFillColor(softBox)
+        ctx.addPath(CGPath(roundedRect: fpRect, cornerWidth: 7, cornerHeight: 7, transform: nil))
+        ctx.fillPath()
+        ctx.setStrokeColor(hairline)
+        ctx.setLineWidth(0.75)
+        ctx.addPath(CGPath(roundedRect: fpRect, cornerWidth: 7, cornerHeight: 7, transform: nil))
+        ctx.strokePath()
+
+        drawText(
+            "UPDATE CHECK (128-BIT)",
+            in: ctx,
+            rect: CGRect(x: margin + 12, y: y + 10, width: 130, height: 14),
+            font: CTFontCreateWithName("Helvetica-Bold" as CFString, 8.0, nil),
+            color: brass
+        )
+        drawText(
+            fpCode,
+            in: ctx,
+            rect: CGRect(x: margin + 144, y: y + 9, width: textW - 156, height: 15),
+            font: CTFontCreateWithName("Menlo-Regular" as CFString, 8.6, nil),
+            color: ink,
+            alignment: .right
+        )
+
+        y += fpBoxH + 22
+
+        // 2x2 Neutral Self-Custody Guidance Grid (zero death/heir/check-in copy)
+        let colGap: CGFloat = 24
+        let colW = (textW - colGap) / 2
+        let col2X = margin + colW + colGap
+        let secTitleFont = CTFontCreateWithName("Helvetica-Bold" as CFString, 10.5, nil)
+        let secBodyFont = CTFontCreateWithName("Helvetica" as CFString, 9.6, nil)
+
+        func drawSection(title: String, body: String, x: CGFloat, topY: CGFloat) -> CGFloat {
+            drawText(title, in: ctx, rect: CGRect(x: x, y: topY, width: colW, height: 15), font: secTitleFont, color: ink)
+            let bh = drawWrappedText(body, in: ctx, x: x, y: topY + 17, width: colW, font: secBodyFont, color: muted, lineHeight: 14.2)
+            return 17 + bh
+        }
+
+        let rulePhrase = threshold == totalKeys
+            ? "all \(totalKeys) keys"
+            : "any \(threshold) of the \(totalKeys) keys"
+
+        let h1L = drawSection(
+            title: "What this is",
+            body: "Key \(keyIndex) of \(totalKeys) for \(cleanVaultName). It unlocks nothing on its own; \(rulePhrase) from Set \(setId) combine to open the encrypted vault file.",
+            x: margin,
+            topY: y
+        )
+        let h1R = drawSection(
+            title: "How to keep it safe",
+            body: "Store this key in its own location—such as a home safe, bank box, password manager, or with someone you trust. Keep it separate from your other keys so no single loss or theft compromises the vault.",
+            x: col2X,
+            topY: y
+        )
+        y += max(h1L, h1R) + 16
+
+        ctx.setStrokeColor(hairline)
+        ctx.setLineWidth(0.6)
+        ctx.move(to: CGPoint(x: margin, y: y))
+        ctx.addLine(to: CGPoint(x: pageW - margin, y: y))
+        ctx.strokePath()
+        y += 16
+
+        let h2L = drawSection(
+            title: "How to unlock",
+            body: "Open the .zip.age vault file with the free Baton Lock app (Mac, iPhone, or iPad) and scan or type \(rulePhrase) from this set. For vaults up to 512 MiB, you can also unlock in the standalone offline recovery HTML file; for larger vaults, reconstruct the age identity in the HTML file and decrypt with Baton Lock or the age v1.3+ CLI.",
+            x: margin,
+            topY: y
+        )
+        let h2R = drawSection(
+            title: "Works without the internet",
+            body: "This key uses an open post-quantum format and requires no account, company, or internet connection. Even if batonkeys.com is gone, Baton Lock and standard age tools unlock the vault offline.",
+            x: col2X,
+            topY: y
+        )
+        let contentBottom = y + max(h2L, h2R)
+
+        // Calm recovery-only footer colophon (zero pricing or upsell copy per DESIGN.md)
+        let colophonH: CGFloat = 68
+        let colophonY = max(contentBottom + 18, pageH - margin - colophonH)
+        let colophonRect = CGRect(x: margin, y: colophonY, width: textW, height: colophonH)
+
+        ctx.setFillColor(softBox)
+        ctx.addPath(CGPath(roundedRect: colophonRect, cornerWidth: 10, cornerHeight: 10, transform: nil))
+        ctx.fillPath()
+        ctx.setStrokeColor(hairline)
+        ctx.setLineWidth(0.9)
+        ctx.addPath(CGPath(roundedRect: colophonRect, cornerWidth: 10, cornerHeight: 10, transform: nil))
+        ctx.strokePath()
+
+        let cPad: CGFloat = 15
+        let cX = colophonRect.minX + cPad
+        let cW = colophonRect.width - cPad * 2
+        var cy = colophonRect.minY + 13
+
+        drawKeyMark(in: ctx, rect: CGRect(x: cX, y: cy, width: 16, height: 16), emerald: emerald, white: white)
+        drawText(
+            "Baton Lock",
+            in: ctx,
+            rect: CGRect(x: cX + 22, y: cy + 0.5, width: 92, height: 16),
+            font: CTFontCreateWithName("Georgia-Bold" as CFString, 11.5, nil),
+            color: emerald
+        )
+        drawText(
+            "·   Offline split-key vault recovery",
+            in: ctx,
+            rect: CGRect(x: cX + 94, y: cy + 1.5, width: cW - 94, height: 15),
+            font: CTFontCreateWithName("Helvetica" as CFString, 9.5, nil),
+            color: muted
+        )
+        cy += 22
+
+        drawText(
+            "Download Baton Lock or the standalone offline recovery HTML file anytime:",
+            in: ctx,
+            rect: CGRect(x: cX, y: cy, width: cW - 155, height: 15),
+            font: CTFontCreateWithName("Helvetica" as CFString, 9.0, nil),
+            color: subtle
+        )
+
+        let linkRectFlipped = CGRect(x: cX + cW - 152, y: cy - 1, width: 152, height: 16)
+        drawText(
+            "batonkeys.com/recovery ↗",
+            in: ctx,
+            rect: linkRectFlipped,
+            font: CTFontCreateWithName("Helvetica-Bold" as CFString, 9.6, nil),
+            color: emerald,
+            alignment: .right
+        )
+        if let recURL = URL(string: "https://batonkeys.com/recovery") {
+            ctx.setURL(recURL as CFURL, for: linkRectFlipped)
         }
 
         ctx.endPDFPage()
