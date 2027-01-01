@@ -1,0 +1,9 @@
+{
+  "name": "batonkeys-offline-recovery",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-combine.js ../build/batonkeys-offline-recovery.html",
+    "test": "node --test test-combine.mjs"
+  }
+}

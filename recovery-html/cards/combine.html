@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="google" content="notranslate">
+<title>Open a Baton Keys vault · Offline recovery</title>
+<link rel="stylesheet" href="cards.css">
+<link rel="stylesheet" href="combine.css">
+<script type="module" src="combine.js"></script>
+</head>
+<body class="combine">
+<main>
+<header class="c-topbar">
+  <div class="c-brand">
+    <span class="c-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>
+    </span>
+    <span class="c-wordmark">Baton Keys</span>
+  </div>
+  <span class="c-pill-offline">100% offline · On this device</span>
+</header>
+
+<section class="c-hero">
+  <p class="c-eyebrow">Offline vault recovery</p>
+  <h1>Open a Baton Keys vault</h1>
+  <p class="c-lead">Combine your group’s recovery keys—or paste an already-reconstructed decryption key—to unlock the encrypted vault privately right here, with no account or network needed.</p>
+  <noscript><p class="warning">This page needs JavaScript, which is turned off in this browser. Try another browser.</p></noscript>
+</section>
+
+<p id="c-status" class="status" role="status" aria-live="polite"></p>
+
+<section id="c-add" class="c-card">
+  <div class="c-step-head">
+    <span class="c-step-num">01</span>
+    <span class="c-step-label">Combine keys</span>
+    <span class="c-step-pill">Next step</span>
+  </div>
+  <p class="c-card-sub">Scan printed or on-screen QR codes until you reach quorum, or paste a <code>DMS4…</code> / <code>DMS3…</code> key or <code>AGE-SECRET-KEY-…</code> decryption key below.</p>
+
+  <div class="c-actions">
+    <button type="button" id="c-camera" class="btn">Scan QR with camera</button>
+    <button type="button" id="c-camera-stop" class="btn secondary" hidden>Stop camera</button>
+    <label class="file btn secondary">Choose photo of a key<input id="c-photo" class="visually-hidden" type="file" accept="image/*"></label>
+  </div>
+  <video id="c-video" playsinline muted hidden></video>
+  <p id="c-camera-hint" class="muted c-hint" hidden>Hold one key in front of the camera so its square QR code fills much of the frame. It adds automatically as soon as it’s read.</p>
+
+  <hr class="c-divider">
+
+  <div class="c-paste-block">
+    <label for="c-text">Paste a recovery key (<code>DMS4…</code> / <code>DMS3…</code>) or decryption key (<code>AGE-SECRET-KEY-…</code>)</label>
+    <textarea id="c-text" rows="3" placeholder="DMS4/… or AGE-SECRET-KEY-PQ-1…" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></textarea>
+    <p class="c-paste-actions">
+      <button type="button" id="c-text-add" class="btn">Add key</button>
+      <span class="muted c-hint-inline">Spaces, line breaks, and capitalization don’t matter.</span>
+    </p>
+  </div>
+</section>
+
+<section id="c-cards" class="c-card c-card-compact">
+  <div class="c-step-head">
+    <span class="c-step-label">Key progress</span>
+  </div>
+  <p id="c-progress" class="c-progress">No keys entered yet.</p>
+  <ul id="c-list" class="c-list"></ul>
+</section>
+
+<section id="c-result" class="c-card c-card-ready" hidden>
+  <div class="c-step-head">
+    <span class="c-step-num">02</span>
+    <span class="c-step-label c-step-label-ok">Open files</span>
+    <span class="c-step-pill c-step-pill-ok">Ready</span>
+  </div>
+  <h2>Unlock the encrypted vault</h2>
+  <p>Choose the encrypted <code>.zip.age</code> vault file you downloaded. This page decrypts it locally on your device into a standard <code>.zip</code> that opens natively on Mac and Windows.</p>
+
+  <div class="c-unlock-box">
+    <p><label class="file btn" id="c-vault-label">Choose encrypted vault file (.zip.age)<input id="c-vault-file" class="visually-hidden" type="file" accept=".age,application/octet-stream"></label></p>
+    <p id="c-decrypt-status" class="status" role="status" aria-live="polite"></p>
+    <p class="muted c-hint">For very large vaults (over ~500 MB), use <strong>Baton Lock</strong> or the command-line option below.</p>
+  </div>
+
+  <details id="c-advanced" class="c-advanced">
+    <summary>Need the raw decryption key for Baton Lock or command line?</summary>
+    <p class="muted c-hint">Paste this key into Baton Lock, or save it to a temporary <code>key.txt</code> file and run <code>age -d -i key.txt baton-vault.zip.age &gt; baton-vault.zip</code>, then delete <code>key.txt</code>.</p>
+    <p id="c-secret-key" class="c-passphrase"></p>
+    <p><button type="button" id="c-copy" class="btn secondary">Copy decryption key</button></p>
+    <p id="c-copy-status" class="status" role="status" aria-live="polite"></p>
+  </details>
+</section>
+
+<footer class="c-foot">
+  <button type="button" id="c-start-over" class="btn secondary" hidden>Start over</button>
+  <p class="muted c-foot-note">Everything happens locally on this device. Nothing is sent anywhere or saved, and closing or reloading this page clears all keys from memory.</p>
+</footer>
+</main>
+</body>
+</html>

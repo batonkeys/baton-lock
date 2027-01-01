@@ -1,0 +1,212 @@
+/* Secret frame (split.html). Served from the cards origin; the CSP allows
+   only same-origin stylesheets, no inline styles. */
+html{background:#fff}
+body{font-family:system-ui,sans-serif;color:#222;margin:0;padding:12px 16px;line-height:1.5}
+h2{font-size:1.1em;margin:4px 0 8px}
+.muted{color:#777}
+.status{min-height:1.5em;color:#a33}
+.status.ok{color:#272}
+/* Progress, not a problem: plain text (split frame only). */
+.status.note{color:inherit}
+.warning{background:#fff6e0;border:1px solid #e0c060;border-radius:6px;padding:8px 12px}
+.btn{display:inline-block;padding:10px 24px;background:#333;color:#fff;border:none;border-radius:6px;font:inherit;cursor:pointer}
+.btn.small{padding:6px 14px;font-size:.9em}
+.btn:disabled{opacity:.5;cursor:default}
+input,textarea{font:inherit;padding:8px 10px;border:1px solid #bbb;border-radius:6px;box-sizing:border-box}
+/* File inputs stay focusable for the keyboard: hidden visually, not with display:none. */
+.visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+label.file{position:relative}
+label.file:focus-within{outline:3px solid #4a7fd0;outline-offset:2px}
+
+/* The passphrase: large, never selectable (and copy is blocked in split.js). */
+.secret,.card{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.passphrase{font-family:ui-monospace,Menlo,monospace;font-size:2em;line-height:1.4;letter-spacing:.02em}
+
+/* A key, on screen and on paper (round 2 batch 3b, card 10535565840,
+   mockups 16 and 18): the same order and words as its PDF (lib/key-pdf.js).
+   Whether the QR code and the text sit side by side follows the frame's
+   width only (the text's placeholder sets the text's width), never the key. */
+.card{border:0;border-top:6px solid #1F5C46;border-radius:4px;padding:18px 22px 14px;margin:12px 0;max-width:40em;background:#fff;color:#1C1C1A}
+.card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.card-logo{display:block;height:22px;width:auto}
+.card-set{margin:0;font-size:.75em;color:#666661;text-align:right}
+.card-set span{display:block;white-space:nowrap}
+/* The set ID is random, so its line never wraps (the frame's height must not
+   follow it); below 360px it goes under the logo instead of beside it. */
+@media (max-width:360px){.card-top{display:block}.card-set{text-align:left;margin-top:8px}}
+.card-eyebrow{margin:18px 0 2px;font-size:.72em;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#1F5C46}
+.card-heading{font-size:1.75em;line-height:1.15;letter-spacing:-.01em;margin:0}
+.card-for{margin:4px 0 14px;font-size:.95em}
+.card-label{font-weight:700}
+.card-box{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 18px;border:1px solid #D6D4CE;border-radius:10px;padding:14px 16px}
+.card .qr{display:block;width:60mm;max-width:100%;height:auto;aspect-ratio:1;image-rendering:pixelated;margin:0}
+.card-words{flex:1 1 auto;min-width:0}
+.card-text-intro{font-size:.75em;color:#666661;margin:0 0 6px}
+.card-text,.card-text-sizer{font-family:ui-monospace,Menlo,monospace;font-size:.8em;line-height:1.5;word-spacing:.2em;white-space:nowrap}
+.card-sections{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px;margin:14px 0 0}
+.card-section h2{font-size:.82em;margin:0 0 3px}
+.card-section p{font-size:.78em;line-height:1.45;margin:0;color:#4A4A46}
+.card-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;margin:16px 0 0;padding-top:10px;border-top:1px solid #E2E0DA;font-size:.7em;color:#666661}
+@media (max-width:480px){.card-sections{grid-template-columns:1fr}}
+/* A long unbroken name (Your name allows 80 characters) breaks rather than
+   running off the key; the PDF does the same (lib/key-pdf.js wrap). */
+.card-heading,.card-for,.card-section p,.card-foot span{overflow-wrap:anywhere}
+
+/* The page's layout, and so the height the frame tells the shell (split.js,
+   reportHeight), must not follow the password, a key's text, or how a
+   comparison with the password came out. Three things see to that, each
+   enough on its own at any width:
+   1. The password and a key's text are laid OVER an unseen placeholder of
+      the largest size they can have (.sizer), not beside it. Only the
+      placeholder takes part in the layout; the real text never does.
+   2. A line that says how a comparison came out (why the test stopped)
+      lives in a box of fixed height
+      (.outcome-room) that scrolls inside itself if the line is too long. Its
+      height depends on the frame's width alone.
+   3. While the frame measures, all of these have no box at all. */
+.fit{position:relative}
+.fit>.sized-by-secret{position:absolute;top:0;right:0;bottom:0;left:0;margin:0}
+.sizer{visibility:hidden}
+.fit>[hidden]+.sizer{display:none}
+.outcome-room{height:4.5em;margin:16px 0;overflow:auto}
+.outcome-room>*{margin:0}
+@media (max-width:480px){.outcome-room{height:9em}}
+.measuring .sized-by-secret{display:none !important}
+
+@media print{
+  @page{margin:15mm}
+  body{padding:0}
+  .step{display:none !important}
+  #s-card{display:block !important}
+  #s-card .screen-only{display:none !important}
+  .card{border:none;margin:0;padding:0;max-width:none;break-after:page;page-break-after:always;break-inside:avoid}
+  .card .qr{width:70mm;height:70mm}
+  .fit>.sized-by-secret{position:static}
+  .sizer{display:none !important}
+}
+
+/* ---- Key wizard v2 (card 10535112834): the sealed window is dark ----
+   The shell draws the dark card around this window (public/app.css, .wz-sealed)
+   with the same ground, so the two read as one. Split frame only (body.sealed). */
+body.sealed{background:#161513;color:#EEE9E0;padding:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+html:has(body.sealed){background:#161513}
+.sealed .btn{background:#8DBBA9;color:#161513;border-radius:999px;font-weight:600;padding:12px 22px;min-height:44px}
+.sealed .warning{background:#2A2724;border-color:#4A443C;color:#EEE9E0}
+.sealed .status{color:#E8A197}
+.sealed .muted,.sealed .quiet{color:#A79F94}
+.sealed .step>:first-child{margin-top:0}
+/* The body has no padding, so a margin at its top or bottom would fall outside
+   the height split.js measures and push the bottom line out of view. */
+.sealed .step>:last-child{margin-bottom:0}
+
+/* The password: one string, exactly as typed. Each word keeps its hyphen and
+   never breaks; a line breaks only after a hyphen (the <wbr> split.js puts
+   there). The hyphens are the letters' colour: part of the password. The
+   card around it sets it apart from everything else. The font is sized from
+   this window's width so the longest word (9 letters and its hyphen) always
+   fits on a line, down to a phone. The placeholder is drawn the same way. */
+.pw-card{background:#1E1C1A;border:1px solid #37342F;border-radius:14px;padding:14px 18px 18px}
+.pw-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.pw-label{margin:0;font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;color:#A79F94;font-weight:600}
+.pw-toggle{background:transparent;color:#EEE9E0;border:1px solid #5A554E;border-radius:999px;font:inherit;font-size:.85rem;padding:6px 16px;min-height:36px;cursor:pointer}
+.pw-toggle:focus-visible{outline:3px solid #8DBBA9;outline-offset:2px}
+/* The gap above the password is the wrapper's: a margin on the real text would push it off its placeholder. */
+.sealed .fit-password{margin-top:8px}
+.sealed .pw-pubkey{margin:12px 0 0;min-width:0}
+.sealed .pw-pubkey summary{cursor:pointer;color:#A79F94;font-size:.88rem;line-height:1.4}
+.sealed .pw-pubkey .quiet{margin:8px 0;font-size:.85rem;overflow-wrap:anywhere}
+.sealed .passphrase{color:#fff;font-size:14px;line-height:1.5;letter-spacing:0;margin:0;
+  white-space:normal;overflow-wrap:anywhere;word-break:break-all;hyphens:none;user-select:text;-webkit-user-select:text}
+.passphrase .w{white-space:nowrap}
+.passphrase.concealed{visibility:hidden}
+.pw-hidden{position:absolute;top:0;left:0;margin:0;color:#A79F94;font-size:.95rem}
+/* Step 4: the seal box as a compact strip (body.compact, after the shell's `compact`). */
+.compact .pw-card{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:12px 16px;border-radius:12px}
+.compact .pw-head,.compact #age-seal-box{display:contents}
+.compact .pw-label{order:0;flex:none;line-height:1.4}
+.compact .pw-card>.quiet{display:none}
+.compact #age-seal-box .ho-actions{order:1;margin:0}
+.compact .pw-pubkey{order:2;flex:0 1 auto;min-width:0;margin:0}
+.compact #age-seal-status{order:3;flex:1 0 100%;min-width:0;margin:0;overflow-wrap:anywhere}
+.compact #age-seal-status:empty{display:none}
+.compact .pw-pubkey[open]{order:4;flex:1 0 100%;margin-top:4px}
+@media (max-width:480px){
+  .compact .pw-card{gap:8px 12px}
+}
+
+/* Step 6: the key, as paper on the dark ground, and step 1 of the shell's
+   hand-out steps with its own Share and Download (card 10535551235). The
+   shell draws steps 2 and 3 straight after step 1, in the same box: step 1
+   has the box's top and sides, the shell's list its bottom (public/app.css,
+   .wz-marks). From 640px wide (split.js SIDE_BY_SIDE, the same number) step 1
+   sits beside the key in a 300px column, as the shell's column was; below
+   that it comes under the key, last in this window. */
+.ho-key{container-type:inline-size;min-width:0}
+/* Holder names can be one long word: break it rather than run out of the panel (Codex on PR #41). */
+.ho-key-title{font-size:1rem;margin:0 0 10px;color:#EEE9E0;overflow-wrap:anywhere}
+.sealed .ho-step{display:flex;gap:12px;padding:13px 14px;align-items:flex-start;margin:22px 0 0;
+  border:1px solid #37342F;border-bottom:none;border-radius:12px 12px 0 0}
+.sealed .ho-step.cur{background:#24221F}
+.ho-step .mk{flex:none;width:24px;height:24px;box-sizing:border-box;border-radius:50%;border:1.5px solid #5A554E;display:flex;align-items:center;justify-content:center;font-size:12px;color:#A79F94;margin-top:1px}
+.ho-step.cur .mk{border-color:#EEE9E0;color:#EEE9E0}
+.ho-step.done .mk{background:#8DBBA9;border-color:#8DBBA9;color:#161513}
+.ho-step .mk svg{display:none}
+.ho-step.done .mk svg{display:block}
+.ho-step.done .mk .n{display:none}
+.ho-step .tx{flex:1;min-width:0;font-size:.9rem}
+.ho-step .tx b{display:block;font-weight:600;color:#EEE9E0;overflow-wrap:anywhere}
+.ho-step .tx span{display:block;color:#A79F94;font-size:.82rem}
+.sealed .ho-actions{margin:10px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.sealed .ho-actions .btn{padding:8px 18px;font-size:.9rem;min-height:44px}
+.ho-or{color:#A79F94;font-size:.85rem}
+/* With Share before it (card 10536826716), Download is the quiet one. */
+.sealed .ho-actions .btn.second{background:transparent;color:#EEE9E0;border:1px solid #5A554E}
+/* Once step 1 is done, "Download again" or "Share again" is a quiet link. */
+.sealed .ho-actions .btn.again{background:none;border:none;padding:0;min-height:44px;color:#8DBBA9;font-weight:400;text-decoration:underline;text-underline-offset:3px;border-radius:4px}
+.sealed .ho-actions .btn:focus-visible{outline:3px solid #8DBBA9;outline-offset:2px}
+.sealed .ho-problem{margin:8px 0 0;font-size:.85rem;color:#E8A197}
+.sealed .ho-problem.neutral{color:#A79F94}
+.sealed .ho-problem:empty{margin:0} /* no box until it says something; still in the tree */
+@media (min-width:640px){
+  .sealed .handout{display:grid;grid-template-columns:minmax(0,1fr) 300px;column-gap:32px;align-items:start}
+  .sealed .ho-key{grid-column:1;grid-row:1}
+  .sealed .ho-step{grid-column:2;grid-row:1;margin-top:0}
+}
+.paperwrap{position:relative}
+.sealed .card{max-width:none;margin:0;border:0;border-top:6px solid #1F5C46;border-radius:6px;padding:20px 24px 14px;box-shadow:0 10px 30px -12px rgba(0,0,0,.6)}
+/* A line of the key (six groups of four) never wraps on a phone: the text is
+   sized from the width of the key's column (the window's width, less step 1's
+   column beside it from 640px: .ho-key is the container), the same for the
+   text and its placeholder. */
+.sealed .card-text,.sealed .card-text-sizer{font-size:clamp(9px,calc((100cqw - 76px) / 19),13px);word-spacing:.15em}
+/* The key's own narrow layouts follow its column too (the window-wide rules above stand for the window). */
+@container (max-width:360px){#s-card .card-top{display:block}#s-card .card-set{text-align:left;margin-top:8px}}
+@container (max-width:480px){#s-card .card-sections{grid-template-columns:1fr}}
+#card-slot.blurred{filter:blur(14px)}
+.blurmsg{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+  text-align:center;padding:24px;background:rgba(22,21,19,.55);border-radius:6px}
+.blurmsg p{margin:0;max-width:24em;color:#EEE9E0}
+[hidden]{display:none !important}
+
+/* Away (round 2): while this page is out of view everything on it is blurred
+   (split.js setAway). Not inside @media screen on purpose: a print preview or
+   a screenshot taken while away shows the blur too. */
+body.away .step{filter:blur(18px)}
+
+
+/* Heirloom dark vault refinements inside the sealed frame */
+body.sealed{background:#141311;color:#F2EDE4;-webkit-font-smoothing:antialiased}
+html:has(body.sealed){background:#141311}
+.sealed .pw-card{background:#1D1B18;border:1px solid rgba(201,169,104,.24);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.sealed .pw-label{color:#C9A968}
+.sealed .btn{
+  background:linear-gradient(180deg,#9ACCB8 0%,#7FB6A0 100%);
+  color:#11100E;
+  box-shadow:0 2px 12px -4px rgba(142,195,174,.45),inset 0 1px 0 rgba(255,255,255,.35);
+}
+.sealed .card{
+  border-top:6px solid #1B5440;
+  border-radius:8px;
+  box-shadow:0 18px 44px -16px rgba(0,0,0,.72);
+}
+.card-heading{font-family:"Iowan Old Style","New York","Palatino Linotype","Book Antiqua",Palatino,Georgia,serif;font-weight:500}

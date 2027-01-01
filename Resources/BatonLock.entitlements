@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Strict macOS App Sandbox with ZERO network entitlements.
+         macOS kernel enforces that this process cannot open outbound or
+         inbound sockets. Only files explicitly dragged onto the app or
+         chosen in NSOpenPanel/NSSavePanel can be read or written. -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <key>com.apple.security.files.user-selected.read-write</key>
+    <true/>
+</dict>
+</plist>

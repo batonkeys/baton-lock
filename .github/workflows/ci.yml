@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install official age CLI (v1.3+ for mandatory PQ & X25519 interop)
+        run: |
+          brew install age
+          which age age-keygen
+          age --version
+          age-keygen -pq >/dev/null
+
+      - name: Run unit tests (with mandatory age v1.3 CLI interop), build release .app, and verify zero-network sandbox
+        env:
+          UNIVERSAL: ${{ github.event_name == 'push' && '1' || '0' }}
+          BATON_REQUIRE_AGE_CLI: "1"
+        run: ./Scripts/build-app.sh
+
+      - name: Build and verify offline HTML recovery tool (batonkeys-offline-recovery.html)
+        run: |
+          node --version
+          node --test recovery-html/test-combine.mjs
+          (cd recovery-html && node scripts/build-combine.js ../build/batonkeys-offline-recovery.html)
+          (cd build && shasum -a 256 "batonkeys-offline-recovery.html" > "batonkeys-offline-recovery.html.sha256")
+          cat build/batonkeys-offline-recovery.html.sha256
+
+      - name: Package CI app archive and SHA-256 checksums
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "build/Baton Lock.app" "build/Baton-Lock-CI.zip"
+          (cd build && shasum -a 256 "Baton-Lock-CI.zip" > "Baton-Lock-CI.zip.sha256")
+          (cd "build/Baton Lock.app/Contents/MacOS" && shasum -a 256 "BatonLock" > "$GITHUB_WORKSPACE/build/BatonLock.sha256")
+          cat build/Baton-Lock-CI.zip.sha256
+          cat build/BatonLock.sha256
+
+      - name: Upload CI build artifacts and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: baton-lock-ci-${{ github.sha }}
+          path: |
+            build/Baton-Lock-CI.zip
+            build/Baton-Lock-CI.zip.sha256
+            build/BatonLock.sha256
+            build/batonkeys-offline-recovery.html
+            build/batonkeys-offline-recovery.html.sha256
+          retention-days: 90
+
+      - name: Generate SLSA build provenance attestations
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            build/Baton-Lock-CI.zip
+            build/Baton Lock.app/Contents/MacOS/BatonLock
+            build/batonkeys-offline-recovery.html

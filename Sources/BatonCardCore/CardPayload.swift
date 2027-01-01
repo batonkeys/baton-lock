@@ -1,0 +1,326 @@
+import CryptoKit
+import Foundation
+
+public enum CardError: Error, LocalizedError, Equatable {
+    case badFormat(String)
+    case badVersion(String)
+    case badChecksum(String)
+    case mixedSets(String)
+    case conflictingCards(String)
+    case combineFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .badFormat(let m), .badVersion(let m), .badChecksum(let m),
+             .mixedSets(let m), .conflictingCards(let m), .combineFailed(let m):
+            return m
+        }
+    }
+}
+
+public struct DecodedCard: Sendable, Equatable {
+    public let version: String
+    public let setId: String
+    public let threshold: Int
+    public let verifier: String
+    public let shares: [[UInt8]]
+}
+
+public struct CombineResult: Sendable, Equatable {
+    public let version: String
+    public let setId: String
+    public let needed: Int
+    public let have: Int
+    public let secretBytes: [UInt8]?
+    public let secretKey: String?
+    public let publicKey: String?
+
+    public init(
+        version: String = BatonCardPayload.version,
+        setId: String,
+        needed: Int,
+        have: Int,
+        secretBytes: [UInt8]? = nil,
+        secretKey: String? = nil,
+        publicKey: String? = nil
+    ) {
+        self.version = version
+        self.setId = setId
+        self.needed = needed
+        self.have = have
+        self.secretBytes = secretBytes
+        self.secretKey = secretKey
+        self.publicKey = publicKey
+    }
+}
+
+/// DMS4 (post-quantum hybrid `mlkem768x25519`) and legacy DMS3 (`X25519`) key
+/// payload codec and combiner matching batonkey/cards/lib/payload.js byte-for-byte.
+/// Format: DMS4/<SETID>/<T>/<V>/<SHARE>.<SHARE>.../<CHECK> (legacy: DMS3/...)
+/// Each share is 33 bytes: 32-byte secret key share + 1-byte x-coordinate.
+public enum BatonCardPayload {
+    public static let version = "DMS4"
+    public static let legacyVersion = "DMS3"
+    public static let supportedVersions: [String] = [version, legacyVersion]
+    public static let checkLength = 6
+    public static let verifierLength = 10
+    public static let secretByteLength = 32
+    public static let shareByteLength = 33
+
+    private static let base32Chars = Set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+
+    private static func isBase32(_ s: String, exactLength: Int? = nil) -> Bool {
+        if let exact = exactLength, s.count != exact { return false }
+        return !s.isEmpty && s.allSatisfy { base32Chars.contains($0) }
+    }
+
+    private static func sha256Base32(_ text: String, length: Int) -> String {
+        var bytes = Array(text.utf8)
+        defer { ShamirSecretSharing.zeroize(&bytes) }
+        let digest = Array(SHA256.hash(data: bytes))
+        let encoded = CrockfordBase32.encode(digest)
+        return String(encoded.prefix(length))
+    }
+
+    private static func checksum(_ body: String) -> String {
+        sha256Base32(body, length: checkLength)
+    }
+
+    /// Non-secret verifier binding a DMS4 (PQ) or legacy DMS3 (X25519) card set to its public key.
+    public static func cardVerifier(setId: String, publicKey: String) -> String {
+        let prefix = AgeCrypto.isValidPQPublicKey(publicKey) ? "DMS4-verifier" : "DMS3-verifier"
+        return sha256Base32("\(prefix)|\(setId)|\(publicKey)", length: verifierLength)
+    }
+
+    private static func constantTimeEqual(_ a: String, _ b: String) -> Bool {
+        let ab = Array(a.utf8)
+        let bb = Array(b.utf8)
+        guard ab.count == bb.count else { return false }
+        var diff: UInt8 = 0
+        for i in 0..<ab.count { diff |= ab[i] ^ bb[i] }
+        return diff == 0
+    }
+
+    public static func normalize(_ text: String) -> String {
+        var out = ""
+        out.reserveCapacity(text.count)
+        for ch in text.uppercased() {
+            if ch.isWhitespace || ch == "-" { continue }
+            switch ch {
+            case "O": out.append("0")
+            case "I", "L": out.append("1")
+            default: out.append(ch)
+            }
+        }
+        return out
+    }
+
+    /// Generates an 8-char Crockford Base32 set ID (40 bits of randomness).
+    public static func randomSetId() -> String {
+        var bytes = [UInt8](repeating: 0, count: 5)
+        let st = SecRandomCopyBytes(kSecRandomDefault, 5, &bytes)
+        precondition(st == errSecSuccess)
+        return CrockfordBase32.encode(bytes) // 5 bytes = 40 bits = 8 Crockford chars
+    }
+
+    private static func shareProblem(_ shares: [[UInt8]]) -> String? {
+        guard !shares.isEmpty else { return "no shares" }
+        var xs = Set<UInt8>()
+        for s in shares {
+            if s.count != shareByteLength { return "share length must be \(shareByteLength) bytes" }
+            let x = s[s.count - 1]
+            if x == 0 { return "share has x-coordinate 0" }
+            if !xs.insert(x).inserted { return "duplicate share x-coordinate" }
+        }
+        return nil
+    }
+
+    public static func encodeCard(
+        setId: String,
+        threshold: Int,
+        shares: [[UInt8]],
+        verifier: String,
+        version: String = BatonCardPayload.version
+    ) throws -> String {
+        guard supportedVersions.contains(version) else {
+            throw CardError.badVersion("Unsupported card version \(version).")
+        }
+        guard isBase32(setId, exactLength: 8) else {
+            throw CardError.badFormat("setId must be 8 uppercase Crockford Base32 characters.")
+        }
+        guard threshold >= 2 && threshold <= 255 else {
+            throw CardError.badFormat("threshold must be between 2 and 255.")
+        }
+        if let problem = shareProblem(shares) {
+            throw CardError.badFormat("Invalid shares: \(problem).")
+        }
+        guard isBase32(verifier, exactLength: verifierLength) else {
+            throw CardError.badFormat("verifier must be 10 uppercase Crockford Base32 characters.")
+        }
+        let sharePart = shares.map { CrockfordBase32.encode($0) }.joined(separator: ".")
+        let body = "\(version)/\(setId)/\(threshold)/\(verifier)/\(sharePart)"
+        return "\(body)/\(checksum(body))"
+    }
+
+    public static func encodeCard(
+        setId: String,
+        threshold: Int,
+        shares: [[UInt8]],
+        publicKey: String
+    ) throws -> String {
+        guard AgeCrypto.isValidPublicKey(publicKey) else {
+            throw CardError.badFormat("publicKey must be a valid age1pq1... or age1... public key.")
+        }
+        let ver = AgeCrypto.isValidX25519PublicKey(publicKey) ? legacyVersion : version
+        let v = cardVerifier(setId: setId, publicKey: publicKey)
+        return try encodeCard(setId: setId, threshold: threshold, shares: shares, verifier: v, version: ver)
+    }
+
+    public static func decodeCard(_ text: String) throws -> DecodedCard {
+        let norm = normalize(text)
+        let parts = norm.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard let first = parts.first, first.hasPrefix("DMS") else {
+            throw CardError.badFormat("This does not look like a key: it should start with DMS4 (or DMS3).")
+        }
+        if first == "DMS1" || first == "DMS2" {
+            throw CardError.badVersion("This key uses an older format (\(first)) that is no longer accepted. Current Baton Keys recovery keys start with DMS4 (or DMS3 for earlier vaults).")
+        }
+        if !supportedVersions.contains(first) {
+            if supportedVersions.contains(where: { first.hasPrefix($0) }) {
+                throw CardError.badFormat("Part of this key is missing or extra; check it was copied completely.")
+            }
+            throw CardError.badVersion("This key uses format \(first.prefix(12)), which this app does not understand.")
+        }
+        let cardVersion = first
+        guard parts.count == 6, parts[5].count == checkLength else {
+            throw CardError.badFormat("Part of this key is missing or extra; check it was copied completely.")
+        }
+        guard let lastSlash = norm.lastIndex(of: "/") else {
+            throw CardError.badFormat("Part of this key is missing or extra.")
+        }
+        let body = String(norm[..<lastSlash])
+        guard checksum(body) == parts[5] else {
+            throw CardError.badChecksum("This key has a typo or misread character somewhere; check it carefully.")
+        }
+        let setId = parts[1]
+        let tStr = parts[2]
+        let verifier = parts[3]
+        let shareText = parts[4]
+
+        guard isBase32(setId, exactLength: 8) else {
+            throw CardError.badFormat("The key set ID is not valid.")
+        }
+        guard isBase32(verifier, exactLength: verifierLength) else {
+            throw CardError.badFormat("The key's check code is not valid.")
+        }
+        guard !tStr.hasPrefix("0"), tStr.allSatisfy(\.isNumber),
+              let threshold = Int(tStr), threshold >= 2 && threshold <= 255 else {
+            throw CardError.badFormat("The number of shares needed is not valid.")
+        }
+
+        var shares: [[UInt8]] = []
+        for piece in shareText.split(separator: ".", omittingEmptySubsequences: false).map(String.init) {
+            guard isBase32(piece) else {
+                throw CardError.badFormat("A share on this key is not valid.")
+            }
+            do {
+                shares.append(try CrockfordBase32.decode(piece))
+            } catch {
+                throw CardError.badFormat("A share on this key is not valid.")
+            }
+        }
+        if let problem = shareProblem(shares) {
+            throw CardError.badFormat("The shares on this key are not valid (\(problem)).")
+        }
+        return DecodedCard(version: cardVersion, setId: setId, threshold: threshold, verifier: verifier, shares: shares)
+    }
+
+    public static func combineCards(_ cardTexts: [String]) throws -> CombineResult {
+        guard !cardTexts.isEmpty else {
+            throw CardError.badFormat("No keys have been entered.")
+        }
+        let cards = try cardTexts.map { try decodeCard($0) }
+        let cardVersion = cards[0].version
+        let setId = cards[0].setId
+        let threshold = cards[0].threshold
+        let verifier = cards[0].verifier
+
+        var byX: [UInt8: [UInt8]] = [:]
+        var orderedUnique: [[UInt8]] = []
+
+        for card in cards {
+            if card.setId != setId {
+                throw CardError.mixedSets("This key belongs to set \(card.setId), the others to \(setId). Only keys from the same set can be combined.")
+            }
+            if card.version != cardVersion {
+                throw CardError.conflictingCards("Keys of set \(setId) disagree on format (\(cardVersion) and \(card.version)).")
+            }
+            if card.threshold != threshold {
+                throw CardError.conflictingCards("Keys of set \(setId) disagree on how many shares are needed (\(threshold) and \(card.threshold)).")
+            }
+            if card.verifier != verifier {
+                throw CardError.conflictingCards("Keys of set \(setId) disagree on their check code: they cannot all be genuine keys of one set.")
+            }
+            for share in card.shares {
+                let x = share[share.count - 1]
+                if let existing = byX[x] {
+                    if existing != share {
+                        throw CardError.conflictingCards("Two keys of set \(setId) hold different versions of the same share.")
+                    }
+                } else {
+                    byX[x] = share
+                    orderedUnique.append(share)
+                }
+            }
+        }
+
+        if shareProblem(orderedUnique) != nil {
+            throw CardError.conflictingCards("Keys of set \(setId) hold shares that do not fit together.")
+        }
+
+        if orderedUnique.count < threshold {
+            return CombineResult(version: cardVersion, setId: setId, needed: threshold, have: orderedUnique.count)
+        }
+
+        let keyKind: AgeKeyKind = (cardVersion == legacyVersion) ? .x25519 : .pq
+        let recovered = try ShamirSecretSharing.combine(shares: orderedUnique)
+        guard recovered.count == secretByteLength,
+              let publicKey = try? AgeCrypto.publicKey(fromSecretBytes: recovered, kind: keyKind),
+              let secretKey = try? AgeCrypto.encodeSecretKey(recovered, kind: keyKind),
+              constantTimeEqual(cardVerifier(setId: setId, publicKey: publicKey), verifier) else {
+            var tmp = recovered
+            ShamirSecretSharing.zeroize(&tmp)
+            throw CardError.combineFailed("These keys did not produce a valid vault decryption key. One of them may be damaged or not genuine.")
+        }
+
+        return CombineResult(
+            version: cardVersion,
+            setId: setId,
+            needed: threshold,
+            have: orderedUnique.count,
+            secretBytes: recovered,
+            secretKey: secretKey,
+            publicKey: publicKey
+        )
+    }
+
+    /// Groups a payload string into lines of 4-char space-separated blocks matching card-render.js.
+    public static func groupPayload(_ payload: String, size: Int = 4, perLine: Int = 6) -> [String] {
+        let chars = Array(payload)
+        var groups: [String] = []
+        var i = 0
+        while i < chars.count {
+            let end = min(i + size, chars.count)
+            groups.append(String(chars[i..<end]))
+            i = end
+        }
+        var lines: [String] = []
+        var j = 0
+        while j < groups.count {
+            let end = min(j + perLine, groups.count)
+            lines.append(groups[j..<end].joined(separator: " "))
+            j = end
+        }
+        return lines
+    }
+}

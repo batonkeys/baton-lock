@@ -1,0 +1,328 @@
+{
+  "b32Cases": [
+    {
+      "bytes": [],
+      "encoded": ""
+    },
+    {
+      "bytes": [
+        0
+      ],
+      "encoded": "00"
+    },
+    {
+      "bytes": [
+        255
+      ],
+      "encoded": "ZW"
+    },
+    {
+      "bytes": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "encoded": "04106105"
+    },
+    {
+      "bytes": [
+        11,
+        48,
+        85,
+        122,
+        159,
+        196,
+        233,
+        14,
+        51,
+        88,
+        125,
+        162,
+        199,
+        236,
+        17,
+        54,
+        91,
+        128,
+        165,
+        202,
+        239,
+        20,
+        57,
+        94,
+        131,
+        168,
+        205,
+        242,
+        23,
+        60,
+        97,
+        134,
+        171
+      ],
+      "encoded": "1CR5AYMZRKMGWCTRFPHCFV0H6SDR19EAXWA3JQM3N36Z45SWC63AP"
+    }
+  ],
+  "weightCases": [
+    {
+      "family": 2,
+      "friends": 0,
+      "weights": {
+        "threshold": 4,
+        "familyShares": 2,
+        "friendShares": 1,
+        "total": 4
+      },
+      "minimalAllowed": [
+        {
+          "family": 2,
+          "friends": 0
+        }
+      ],
+      "maximalForbidden": [
+        {
+          "family": 1,
+          "friends": 0
+        }
+      ]
+    },
+    {
+      "family": 3,
+      "friends": 0,
+      "weights": {
+        "threshold": 4,
+        "familyShares": 2,
+        "friendShares": 1,
+        "total": 6
+      },
+      "minimalAllowed": [
+        {
+          "family": 2,
+          "friends": 0
+        }
+      ],
+      "maximalForbidden": [
+        {
+          "family": 1,
+          "friends": 0
+        }
+      ]
+    },
+    {
+      "family": 2,
+      "friends": 2,
+      "weights": {
+        "threshold": 4,
+        "familyShares": 2,
+        "friendShares": 1,
+        "total": 6
+      },
+      "minimalAllowed": [
+        {
+          "family": 1,
+          "friends": 2
+        },
+        {
+          "family": 2,
+          "friends": 0
+        }
+      ],
+      "maximalForbidden": [
+        {
+          "family": 0,
+          "friends": 2
+        },
+        {
+          "family": 1,
+          "friends": 1
+        }
+      ]
+    },
+    {
+      "family": 3,
+      "friends": 2,
+      "weights": {
+        "threshold": 4,
+        "familyShares": 2,
+        "friendShares": 1,
+        "total": 8
+      },
+      "minimalAllowed": [
+        {
+          "family": 1,
+          "friends": 2
+        },
+        {
+          "family": 2,
+          "friends": 0
+        }
+      ],
+      "maximalForbidden": [
+        {
+          "family": 0,
+          "friends": 2
+        },
+        {
+          "family": 1,
+          "friends": 1
+        }
+      ]
+    },
+    {
+      "family": 3,
+      "friends": 4,
+      "weights": {
+        "threshold": 5,
+        "familyShares": 3,
+        "friendShares": 1,
+        "total": 13
+      },
+      "minimalAllowed": [
+        {
+          "family": 1,
+          "friends": 2
+        },
+        {
+          "family": 2,
+          "friends": 0
+        }
+      ],
+      "maximalForbidden": [
+        {
+          "family": 0,
+          "friends": 4
+        },
+        {
+          "family": 1,
+          "friends": 1
+        }
+      ]
+    },
+    {
+      "family": 4,
+      "friends": 5,
+      "weights": {
+        "threshold": 6,
+        "familyShares": 4,
+        "friendShares": 1,
+        "total": 21
+      },
+      "minimalAllowed": [
+        {
+          "family": 1,
+          "friends": 2
+        },
+        {
+          "family": 2,
+          "friends": 0
+        }
+      ],
+      "maximalForbidden": [
+        {
+          "family": 0,
+          "friends": 5
+        },
+        {
+          "family": 1,
+          "friends": 1
+        }
+      ]
+    }
+  ],
+  "sets": [
+    {
+      "setId": "K7M2Q9XA",
+      "threshold": 4,
+      "publicKey": "age1hqzw7fcu9hl5fg5gzcx4mznafpk26fwqh6q2658q80jutmdrqvqq2n4y8v",
+      "secretKey": "AGE-SECRET-KEY-1YFUY8EKUAHLX2VW0EQ5KR8XGQD43YTJCWUCDW3R3MPRFAX6LZCLQX82E8X",
+      "verifier": "6216EPX3KQ",
+      "samplePlaintext": "Cross-language JS -> Swift age v1 secret payload for set K7M2Q9XA",
+      "ageCiphertextBase64": "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA0alZqbFdHcmN6L3VQQ1VjQjhYcjZkNUdHY1V3anYzZUtMMGxEaU9SVHp3ClJCRDNHZkJxR3E2NkpaVi9qbFh1RXNUU0l1OGRGcUtoYytJbDMzRXdlS00KLS0tIGxvSDhNdU9yRFU3bXN5MjgzcEhXSHdrbWtIcXRsZllWQVRSL3FpZ0p2K2cKfWbZSpdk0WsAc1wzV6VRu+mlbQjMm+Dsd9H2j3f23mRV9jDCPfSyoZoqHFV9NBgvvnplOEIMZoY85merfdzO467h3m3MIWrwcSshSiT/PZd01oY9Ti8GafFI/ITQiS8qXA==",
+      "cards": [
+        {
+          "holderId": 1,
+          "name": "Pino",
+          "grp": "family",
+          "shareCount": 2,
+          "payload": "DMS3/K7M2Q9XA/4/6216EPX3KQ/47HKW9KW3V0RC7Y5FBYMC03VW6601ZY7DA8H8JJZGAPDPX3EJHZHW.JZTTXQW0X36XRMSXAP7J6NNCDQRWSMD86VYZRZJA04TDW7XATXHF0/EKEJ42"
+        },
+        {
+          "holderId": 2,
+          "name": "Sonia",
+          "grp": "family",
+          "shareCount": 2,
+          "payload": "DMS3/K7M2Q9XA/4/6216EPX3KQ/VZVDYM9YRS0SKHVNQC9DJ995ETK49CS6145YQZVNN8SAAP3EV5APR.DMXGCDYPZRPQ6G5R9EACS6B8CEHPYS4X3JM0Y0V322WMVTRBFW5YG/0R3SB3"
+        },
+        {
+          "holderId": 3,
+          "name": "Alex",
+          "grp": "friend",
+          "shareCount": 1,
+          "payload": "DMS3/K7M2Q9XA/4/6216EPX3KQ/3G64KS572RZEB62R7NYDWS2SB0JZGHKHD74N8N6HMY2EJCVV9Z2KC/T3ZNNW"
+        },
+        {
+          "holderId": 4,
+          "name": "Sam",
+          "grp": "friend",
+          "shareCount": 1,
+          "payload": "DMS3/K7M2Q9XA/4/6216EPX3KQ/7K2T015YSD89JBYRQJFFG0HPDZ557K1QM4886ND29YME376CY6RTM/SQ8SAP"
+        }
+      ]
+    },
+    {
+      "setId": "4K7M9P2R",
+      "threshold": 4,
+      "publicKey": "age17lhzxe6psptu8uj6d87363zj9j5xw3tqgchecfvmz9trc5m5ne2skeg49x",
+      "secretKey": "AGE-SECRET-KEY-1HHF7XJY33E9EH63YDRG5GKFSJNECPJZNUGZFPP23M5E360X8EGKS38JUE8",
+      "verifier": "1XT8CZKF6A",
+      "samplePlaintext": "Cross-language JS -> Swift age v1 secret payload for set 4K7M9P2R",
+      "ageCiphertextBase64": "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBtcThxc0wydTg2RXhQVzc5SGhrV0Y0WXVjRlBDKy9WbnJyRFNkbW1NV1drCjhMY1FTS0ZGOHFhQmVQbTMrM3ozQ0E5eWFwTUM1TFJCY0Z4MkFXVVdqOVEKLS0tIFh5MzFFV2R0eEZobjdGUGZtaFZZOHJydlk5RFBORWpabmIvYTUwbG5RZzAKULTqRcy6XrIZJfjAzXT0uObx8EsUdtYPrZ36fSjFA99MGQcLi6RzqqTKydB/Km2uK3nwbTq1QOrBWNzODsFRkUZks0Gjv3BY2887SPCfb8DGoZjKzEZjOWLkat7ACIc2Kg==",
+      "cards": [
+        {
+          "holderId": 1,
+          "name": "Ana",
+          "grp": "family",
+          "shareCount": 2,
+          "payload": "DMS3/4K7M9P2R/4/1XT8CZKF6A/J5AV4N596GDN2S1ZSY6M15C50Y0CV4SSNDKFA1FQGRNS9M2MH5BR8.Y1HP4CCA49WFDCEW5F87NRQYK0YNV5S9NQRQ4BGCF5VTVDYKDM06C/Z9ZV1Q"
+        },
+        {
+          "holderId": 2,
+          "name": "Ben",
+          "grp": "family",
+          "shareCount": 2,
+          "payload": "DMS3/4K7M9P2R/4/1XT8CZKF6A/SSS6E6BD76DH99GQNA6V2P7WHNQH02JTK4BHZCVG6AYCJSXFACHA2.PAQG6RBHNAYCVA7MXJ5AWJZ72MR6BF5M3862Y25GQ6A135JFVMR9P/Z8VX93"
+        },
+        {
+          "holderId": 3,
+          "name": "Cleo",
+          "grp": "family",
+          "shareCount": 2,
+          "payload": "DMS3/4K7M9P2R/4/1XT8CZKF6A/NHYC6R74NFFR4G7K768EKDJR7TFZ7YBVDFCSPEARPYYGQPKDA73K8.228TWXBV66STGBTGXMA5ZG7199CPZ2P9V8M69NH8QF5KV1NQQGJH8/405MVS"
+        },
+        {
+          "holderId": 4,
+          "name": "Dan",
+          "grp": "friend",
+          "shareCount": 1,
+          "payload": "DMS3/4K7M9P2R/4/1XT8CZKF6A/0VV1FWQV8K3K7PTM2R9CZWQH9JSVRD1DQA2JGB5P410KAVGQ1XFDG/ZCFFYZ"
+        },
+        {
+          "holderId": 5,
+          "name": "Eva",
+          "grp": "friend",
+          "shareCount": 1,
+          "payload": "DMS3/4K7M9P2R/4/1XT8CZKF6A/AS0J8QN70ZKEEWJM9WVZBT8TERBA31163477AAH84ZWN25RZW4RBC/WNEM0X"
+        },
+        {
+          "holderId": 6,
+          "name": "Fay",
+          "grp": "friend",
+          "shareCount": 1,
+          "payload": "DMS3/4K7M9P2R/4/1XT8CZKF6A/P8M4D11FVC638D330FWNCCNJ8B83YJJK7CA30A340F7VA2GB2PAY2/Y7BG3T"
+        }
+      ]
+    }
+  ]
+}

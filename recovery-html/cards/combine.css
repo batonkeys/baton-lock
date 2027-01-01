@@ -1,0 +1,299 @@
+/* Combine & Offline Recovery page (combine.html), on top of cards.css.
+   Aligned with the Baton Keys Heirloom Vault design system (warm parchment,
+   vellum cards, emerald primary actions, brass step eyebrows).
+   Zero external requests; self-contained for offline standalone HTML. */
+:root{
+  --c-ground:#F6F2EB;
+  --c-card:#FBF9F4;
+  --c-line:#DDD8CE;
+  --c-line-strong:#C9C2B4;
+  --c-ink:#1D2420;
+  --c-muted:#545D57;
+  --c-subtle:#6E7771;
+  --c-green:#214737;
+  --c-green-hover:#173428;
+  --c-green-soft:#EBF3EE;
+  --c-green-line:#C2D9CB;
+  --c-brass:#8E6D2F;
+  --c-brass-soft:#F7F0DF;
+  --c-brass-line:#E3D2AA;
+  --c-red:#A93E1B;
+  --c-display:"Iowan Old Style","New York","Palatino Linotype","Book Antiqua",Palatino,Georgia,serif;
+  --c-ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --c-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+html:has(> body.combine){background:var(--c-ground);-webkit-font-smoothing:antialiased}
+body.combine{
+  font-family:var(--c-ui);
+  font-size:16px;
+  line-height:1.58;
+  padding:28px 20px 64px;
+  color:var(--c-ink);
+  background:radial-gradient(ellipse 110% 380px at 50% -60px,rgba(255,253,247,.95),rgba(246,242,235,0) 70%),var(--c-ground);
+}
+body.combine main{max-width:640px;margin:0 auto}
+
+/* Top Brand Bar */
+.c-topbar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding-bottom:18px;
+  margin-bottom:20px;
+  border-bottom:1px solid var(--c-line);
+}
+.c-brand{display:inline-flex;align-items:center;gap:10px}
+.c-mark{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:30px;
+  height:30px;
+  border-radius:8px;
+  background:var(--c-green);
+  color:#FBF9F4;
+  flex-shrink:0;
+}
+.c-wordmark{
+  font-family:var(--c-display);
+  font-size:1.22rem;
+  font-weight:500;
+  letter-spacing:-.015em;
+  color:var(--c-ink);
+}
+.c-pill-offline{
+  display:inline-flex;
+  align-items:center;
+  font-size:.78rem;
+  font-weight:600;
+  color:var(--c-green);
+  background:var(--c-green-soft);
+  border:1px solid var(--c-green-line);
+  border-radius:999px;
+  padding:4px 11px;
+  white-space:nowrap;
+}
+
+/* Hero */
+.c-hero{margin-bottom:18px}
+.c-eyebrow{
+  font-size:.72rem;
+  font-weight:700;
+  letter-spacing:.1em;
+  text-transform:uppercase;
+  color:var(--c-brass);
+  margin:0 0 6px;
+}
+.combine h1{
+  font-family:var(--c-display);
+  font-size:clamp(1.75rem,4vw,2.2rem);
+  font-weight:400;
+  letter-spacing:-.022em;
+  margin:0 0 10px;
+  line-height:1.14;
+  color:var(--c-ink);
+}
+.c-lead{margin:0;color:var(--c-muted);font-size:.98rem;line-height:1.55}
+.combine h2{
+  font-family:var(--c-display);
+  font-size:1.35rem;
+  font-weight:500;
+  letter-spacing:-.016em;
+  margin:10px 0 8px;
+  color:var(--c-ink);
+}
+.combine .muted{color:var(--c-muted)}
+.combine .warning{
+  background:#FCF6E8;
+  border:1px solid #E8D4A6;
+  border-radius:14px;
+  padding:14px 18px;
+  color:#5A4311;
+  margin-top:14px;
+}
+
+/* Heirloom Step Cards */
+.c-card{
+  background:var(--c-card);
+  border:1px solid var(--c-line);
+  border-radius:20px;
+  padding:22px 24px;
+  margin:16px 0;
+  box-shadow:0 1px 2px rgba(29,36,32,.04),0 10px 26px -18px rgba(29,36,32,.14);
+}
+.c-card>:first-child{margin-top:0}
+.c-card>:last-child{margin-bottom:0}
+.c-card-compact{padding:16px 22px}
+.c-card-ready{
+  border-color:var(--c-green-line);
+  background:linear-gradient(150deg,#EFF7F2 0%,#FBF9F4 58%);
+}
+.c-step-head{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin-bottom:10px;
+}
+.c-step-num{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  background:var(--c-green);
+  color:#FBF9F4;
+  font-size:.7rem;
+  font-weight:700;
+  padding:2px 7px;
+  border-radius:6px;
+  letter-spacing:.04em;
+}
+.c-step-label{
+  font-size:.72rem;
+  font-weight:700;
+  letter-spacing:.09em;
+  text-transform:uppercase;
+  color:var(--c-brass);
+}
+.c-step-label-ok{color:var(--c-green)}
+.c-step-pill{
+  margin-left:auto;
+  font-size:.74rem;
+  font-weight:600;
+  color:var(--c-brass);
+  background:var(--c-brass-soft);
+  border:1px solid var(--c-brass-line);
+  border-radius:999px;
+  padding:2px 10px;
+}
+.c-step-pill-ok{
+  color:var(--c-green);
+  background:var(--c-green-soft);
+  border-color:var(--c-green-line);
+}
+.c-card-sub{margin:0 0 14px;color:var(--c-muted);font-size:.93rem}
+.c-card-sub code,.c-paste-block code,.c-unlock-box code,.c-advanced code{
+  font-family:var(--c-mono);
+  font-size:.86em;
+  background:rgba(29,36,32,.05);
+  padding:1px 5px;
+  border-radius:5px;
+}
+
+/* Action Buttons Row */
+.c-actions{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  align-items:center;
+}
+.c-actions .btn{flex:1 1 200px}
+
+.combine .btn,
+.combine label.file.btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  box-sizing:border-box;
+  min-height:44px;
+  height:44px;
+  padding:0 22px;
+  margin:0;
+  border-radius:999px;
+  background:var(--c-green);
+  color:#fff;
+  border:1px solid var(--c-green);
+  font:inherit;
+  font-weight:600;
+  font-size:.94rem;
+  line-height:1;
+  cursor:pointer;
+  box-shadow:0 1px 2px rgba(20,52,40,.18);
+  transition:transform 140ms ease,background 140ms ease,border-color 140ms ease;
+}
+.combine .btn:hover,.combine label.file.btn:hover{background:var(--c-green-hover);border-color:var(--c-green-hover);transform:translateY(-1px)}
+.combine .btn:active,.combine label.file.btn:active{transform:translateY(0)}
+.combine .btn:focus-visible,.combine textarea:focus-visible{outline:3px solid #7FB89F;outline-offset:2px}
+.combine .btn.secondary,
+.combine label.file.btn.secondary{
+  background:#fff;
+  color:var(--c-green);
+  border:1px solid var(--c-green-line);
+  box-shadow:0 1px 2px rgba(29,36,32,.04);
+}
+.combine .btn.secondary:hover,.combine label.file.btn.secondary:hover{background:var(--c-green-soft);border-color:var(--c-green)}
+
+.c-divider{border:0;border-top:1px solid var(--c-line);margin:18px 0 16px}
+.c-paste-block label{display:block;font-size:.88rem;font-weight:600;color:var(--c-ink);margin:0 0 8px}
+#c-text,#k-text{
+  width:100%;
+  box-sizing:border-box;
+  font-family:var(--c-mono);
+  font-size:.92rem;
+  line-height:1.5;
+  padding:11px 13px;
+  border:1px solid var(--c-line-strong);
+  border-radius:12px;
+  background:#fff;
+  color:var(--c-ink);
+  resize:vertical;
+}
+#c-text:focus,#k-text:focus{border-color:var(--c-green);outline:none;box-shadow:0 0 0 3px rgba(33,71,55,.14)}
+.c-paste-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:12px 0 0}
+.c-hint{font-size:.85rem;margin:8px 0 0}
+.c-hint-inline{font-size:.83rem}
+
+#c-video,#k-video{display:block;width:100%;max-width:480px;max-height:55vh;background:#141311;border-radius:14px;margin:12px 0 4px}
+.combine .status{color:var(--c-red);font-weight:500;font-size:.94rem;margin:10px 0}
+.combine .status:empty{display:none}
+.combine .status.ok{color:var(--c-green)}
+.status.info{color:var(--c-muted);font-weight:400}
+
+.c-progress{margin:0;font-size:.94rem;color:var(--c-muted);font-weight:500}
+.c-list{padding-left:1.35em;margin:8px 0 0;font-size:.93rem}
+.c-list:empty{display:none}
+.c-list li{margin:4px 0}
+
+.c-unlock-box{margin-top:14px}
+.c-unlock-box p{margin:8px 0}
+.c-advanced{
+  margin-top:18px;
+  padding-top:14px;
+  border-top:1px solid var(--c-green-line);
+}
+.c-advanced summary{
+  cursor:pointer;
+  font-size:.9rem;
+  font-weight:600;
+  color:var(--c-green);
+}
+.c-passphrase{
+  font-family:var(--c-mono);
+  font-size:1.05rem;
+  line-height:1.45;
+  word-break:break-all;
+  background:#18201C;
+  color:#F4EFE6;
+  border:1px solid rgba(196,164,104,.4);
+  border-radius:12px;
+  padding:14px 16px;
+  margin:10px 0;
+  -webkit-user-select:all;
+  user-select:all;
+}
+
+.c-foot{
+  margin-top:24px;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:12px;
+}
+.c-foot-note{font-size:.83rem;margin:0;color:var(--c-subtle)}
+
+@media (max-width:520px){
+  body.combine{font-size:15.5px;padding:18px 14px 48px}
+  .c-topbar{flex-wrap:wrap}
+  .c-card{padding:18px 16px;border-radius:16px}
+  .c-actions .btn{flex:1 1 100%}
+  .c-passphrase{font-size:.92rem;padding:12px 13px}
+}
