@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Bindable var model: VaultModel
     @Environment(\.openWindow) private var openWindow
+    @State private var showInheritanceInfo = false
+    @State private var showPersonalInfo = false
 
     var body: some View {
         ZStack {
@@ -345,7 +347,7 @@ struct ContentView: View {
             if let manifest = model.setupManifest {
                 return manifest.mode == .update ? nil : 2
             }
-            return 1
+            return model.inheritanceFlowSelected ? 1 : nil
         case .lockingReady:
             guard let manifest = model.setupManifest, manifest.mode != .update else { return nil }
             return 2
@@ -564,12 +566,29 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(EmeraldPillButtonStyle())
+            } else if !model.inheritanceFlowSelected {
+                vaultTypeChooserView
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("STEP 1 OF 4 · ON BATONKEYS.COM")
-                        .font(.system(size: 10, weight: .semibold))
-                        .tracking(1.0)
-                        .foregroundStyle(Heirloom.brass)
+                    HStack(alignment: .center) {
+                        Text("STEP 1 OF 4 · ON BATONKEYS.COM")
+                            .font(.system(size: 10, weight: .semibold))
+                            .tracking(1.0)
+                            .foregroundStyle(Heirloom.brass)
+                        Spacer()
+                        Button {
+                            model.inheritanceFlowSelected = false
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text("Change vault type")
+                                    .font(.system(size: 11.5, weight: .medium))
+                            }
+                            .foregroundStyle(Heirloom.muted)
+                        }
+                        .buttonStyle(.plain)
+                    }
                     Text("Start your vault setup on batonkeys.com")
                         .font(Heirloom.serif(21, weight: .semibold))
                         .foregroundStyle(Heirloom.ink)
@@ -580,21 +599,14 @@ struct ContentView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                HStack(spacing: 10) {
-                    Button {
-                        model.openBatonKeysSetupInBrowser()
-                    } label: {
-                        Text("Inheritance Vault (batonkeys.com) ↗")
-                    }
-                    .buttonStyle(EmeraldPillButtonStyle())
-
-                    Button {
-                        model.personal.startStandalone()
-                    } label: {
-                        Text("Personal Vault (n of m)")
-                    }
-                    .buttonStyle(VellumPillButtonStyle())
+                Button {
+                    model.openBatonKeysSetupInBrowser()
+                } label: {
+                    Text("Open batonkeys.com ↗")
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
+                .buttonStyle(EmeraldPillButtonStyle())
                 .padding(.top, 4)
 
                 HStack(spacing: 10) {
@@ -664,6 +676,181 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+    }
+
+    private var vaultTypeChooserView: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("CREATE A VAULT · OFFLINE")
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(1.0)
+                    .foregroundStyle(Heirloom.brass)
+                Text("Choose a vault type")
+                    .font(Heirloom.serif(21, weight: .semibold))
+                    .foregroundStyle(Heirloom.ink)
+            }
+
+            HStack(alignment: .top, spacing: 12) {
+                vaultTypeCard(
+                    title: "Inheritance Vault",
+                    icon: "person.2.fill",
+                    iconTint: Heirloom.emerald,
+                    iconBg: Heirloom.emeraldSoft,
+                    summary: "Create a vault for Baton Keys digital inheritance. Your encrypted vault is stored redundantly by Baton Keys, and your trustees hold the keys and are notified if you stop checking in.",
+                    infoTitle: "How Inheritance Vaults work",
+                    infoBody: "Sets up an encrypted vault tied to your Baton Keys check-in schedule and trustee roster—inner circle and outer circle—stored redundantly across two independent locations. Starts on batonkeys.com.",
+                    showInfo: $showInheritanceInfo,
+                    buttonTitle: "Start Inheritance Vault",
+                    isPrimary: true
+                ) {
+                    model.inheritanceFlowSelected = true
+                }
+
+                vaultTypeCard(
+                    title: "Personal Vault",
+                    icon: "key.horizontal.fill",
+                    iconTint: Heirloom.brass,
+                    iconBg: Heirloom.brassSoft,
+                    summary: "Create a standalone vault unlocked with your own n-of-m keys, with optional storage and monitoring through a Baton Keys account.",
+                    infoTitle: "How Personal Vaults work",
+                    infoBody: "Encrypt files or a private note offline and split the key into any n-of-m rule—no trustees, check-ins, or account required. Keep the encrypted vault file yourself, or host and monitor it on batonkeys.com.",
+                    showInfo: $showPersonalInfo,
+                    buttonTitle: "Create Personal Vault",
+                    isPrimary: false
+                ) {
+                    model.personal.startStandalone()
+                }
+            }
+            .frame(maxHeight: .infinity)
+
+            HStack(spacing: 10) {
+                Image(systemName: model.isTargeted ? "arrow.down.doc.fill" : "doc.badge.arrow.up")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Heirloom.emerald)
+                Text(model.isTargeted
+                     ? "Release to load your .batonsetup file"
+                     : "Have a .batonsetup file from batonkeys.com? Drop it here")
+                    .font(.system(size: 12))
+                    .foregroundStyle(model.isTargeted ? Heirloom.ink : Heirloom.muted)
+                    .lineLimit(1)
+                if !model.isTargeted {
+                    Text("or")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Heirloom.muted)
+                    Button("choose a file…") {
+                        model.chooseSetupManifest()
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Heirloom.emerald)
+                    .underline()
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(model.isTargeted ? Heirloom.emeraldSoft : Heirloom.parchment.opacity(0.6))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        model.isTargeted ? Heirloom.emerald : Heirloom.stoneLine,
+                        style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
+                    )
+            )
+        }
+    }
+
+    private func vaultTypeCard(
+        title: String,
+        icon: String,
+        iconTint: Color,
+        iconBg: Color,
+        summary: String,
+        infoTitle: String,
+        infoBody: String,
+        showInfo: Binding<Bool>,
+        buttonTitle: String,
+        isPrimary: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(iconBg)
+                        .frame(width: 28, height: 28)
+                    Image(systemName: icon)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(iconTint)
+                }
+
+                Text(title)
+                    .font(Heirloom.serif(16.5, weight: .semibold))
+                    .foregroundStyle(Heirloom.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+
+                Spacer(minLength: 2)
+
+                Button {
+                    showInfo.wrappedValue.toggle()
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Heirloom.muted)
+                }
+                .buttonStyle(.plain)
+                .help("More details")
+                .popover(isPresented: showInfo, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(infoTitle)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Heirloom.ink)
+                        Text(infoBody)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Heirloom.muted)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(14)
+                    .frame(width: 290)
+                    .background(Heirloom.vellum)
+                }
+            }
+
+            Text(summary)
+                .font(.system(size: 12.2))
+                .foregroundStyle(Heirloom.muted)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 8)
+
+            Group {
+                if isPrimary {
+                    Button(action: action) {
+                        Text(buttonTitle)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(EmeraldPillButtonStyle())
+                } else {
+                    Button(action: action) {
+                        Text(buttonTitle)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(VellumPillButtonStyle())
+                }
+            }
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Heirloom.parchment.opacity(0.65)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
     }
 
     private var openIdleContent: some View {

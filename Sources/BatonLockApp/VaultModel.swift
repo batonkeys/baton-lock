@@ -100,6 +100,7 @@ final class VaultModel {
 
     // Vault + Keys creation state (non-secret metadata)
     var setupManifest: BatonSetupManifest?
+    var inheritanceFlowSelected: Bool = false
     var standaloneCustomMode: Bool = false
     var ownerName: String = NSFullUserName()
     var backupContactName: String = ""
@@ -235,6 +236,7 @@ final class VaultModel {
         clearSecrets()
         errorMessage = nil
         activeProcess = process
+        inheritanceFlowSelected = false
         stage = .idle
     }
 
@@ -265,6 +267,7 @@ final class VaultModel {
 
     func resetToStart() {
         setupManifest = nil
+        inheritanceFlowSelected = false
         standaloneCustomMode = false
         reset()
     }
@@ -562,6 +565,7 @@ final class VaultModel {
                 }
                 destroyAllEphemeralDirectories()
                 setupManifest = manifest
+                inheritanceFlowSelected = true
                 standaloneCustomMode = false
                 activeProcess = .lock
                 clearError()
@@ -600,6 +604,7 @@ final class VaultModel {
                     return
                 }
                 setupManifest = manifest
+                inheritanceFlowSelected = true
                 standaloneCustomMode = false
                 activeProcess = .lock
                 clearError()
@@ -731,6 +736,7 @@ final class VaultModel {
                     return
                 }
                 setupManifest = loaded
+                inheritanceFlowSelected = true
                 standaloneCustomMode = false
                 activeProcess = .lock
                 clearError()
