@@ -448,7 +448,7 @@ struct AboutSheet: View {
                                 .foregroundStyle(Heirloom.muted)
                         }
 
-                        Text("Offline vault studio & recovery key unlocker for Baton Keys.")
+                        Text("Offline split-key vault studio for Personal and Baton Keys Inheritance vaults.")
                             .font(.system(size: 15))
                             .foregroundStyle(Heirloom.muted)
                             .multilineTextAlignment(.center)
@@ -557,9 +557,14 @@ struct QuickLookPreviewSheet: UIViewControllerRepresentable {
 
 struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
+    var onComplete: ((Bool) -> Void)? = nil
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        vc.completionWithItemsHandler = { _, completed, _, _ in
+            onComplete?(completed)
+        }
+        return vc
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}

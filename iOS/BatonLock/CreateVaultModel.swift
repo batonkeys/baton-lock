@@ -207,6 +207,10 @@ final class CreateVaultModel: ObservableObject {
     // MARK: - Manifest loading (guards unsent trustee PDFs)
 
     func requestLoadManifest(_ m: BatonSetupManifest) {
+        guard !m.isPersonal else {
+            errorMessage = "Personal Vault setup files must be opened in Personal Vault mode."
+            return
+        }
         if hasUnsentCards && (stage == .handoffUpload || stage == .sendKeys) {
             pendingReplacementManifest = m
             return
@@ -225,6 +229,10 @@ final class CreateVaultModel: ObservableObject {
     }
 
     func loadManifest(_ m: BatonSetupManifest) {
+        guard !m.isPersonal else {
+            errorMessage = "Personal Vault setup files must be opened in Personal Vault mode."
+            return
+        }
         discardAndReset()
         manifest = m
         stage = .readyToSeal

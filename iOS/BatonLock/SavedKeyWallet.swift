@@ -100,9 +100,7 @@ final class SavedKeyWallet: ObservableObject {
         let digest = Self.sha256Hex(norm)
         let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalLabel = trimmedLabel.isEmpty ? "Key · Set \(decoded.setId)" : trimmedLabel
-        let circle = decoded.shares.count == 2
-            ? "Inner circle"
-            : (decoded.shares.count == 1 ? "Outer circle" : "\(decoded.shares.count) shares")
+        let circle = decoded.shares.count == 1 ? "1 share" : "\(decoded.shares.count) shares"
 
         // Never treat a read error as an empty wallet — fail closed so existing keys aren't overwritten.
         var current = try loadIndexFromKeychain()

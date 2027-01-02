@@ -1,3 +1,5 @@
+import BatonCardCore
+import BatonZipCore
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -10,8 +12,10 @@ enum BatonLockMode {
 struct ContentView: View {
     @ObservedObject var unlockModel: UnlockModel
     @ObservedObject var createModel: CreateVaultModel
+    @ObservedObject var personalModel: PersonalVaultIOSModel
     @ObservedObject var wallet: SavedKeyWallet
     @Binding var mode: BatonLockMode
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var showCameraScanner = false
     @State private var showKeyFileImporter = false
@@ -30,6 +34,7 @@ struct ContentView: View {
     @State private var shareItem: FileItemPayload?
     @State private var exportItem: FileItemPayload?
     @State private var copiedRecently = false
+    @State private var noteRevealed = false
     @State private var isPreparingZip = false
     @State private var copyResetTask: Task<Void, Never>?
     @State private var savedToast: String?
@@ -48,9 +53,17 @@ struct ContentView: View {
                     headerBar
 
                     if mode == .create {
-                        CreateVaultView(model: createModel) {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                mode = .unlock
+                        if personalModel.isActive {
+                            PersonalVaultIOSView(model: personalModel)
+                        } else {
+                            CreateVaultView(
+                                model: createModel,
+                                onStartPersonal: { personalModel.startStandalone() },
+                                onLoadPersonalManifest: { personalModel.loadPersonalManifest($0) }
+                            ) {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    mode = .unlock
+                                }
                             }
                         }
                     } else {
@@ -161,7 +174,7 @@ struct ContentView: View {
             } label: {
                 BadgePill(
                     icon: "lock.shield.fill",
-                    text: "No Network",
+                    text: "Offline",
                     tint: Heirloom.emerald,
                     bg: Heirloom.emeraldSoft,
                     border: Heirloom.emeraldLine
@@ -195,7 +208,9 @@ struct ContentView: View {
                 statusBannerView(isError: false, text: savedToast)
             }
 
-            if unlockModel.unlockedDirectory != nil {
+            if let note = unlockModel.unlockedNote {
+                unlockedNoteExperience(note)
+            } else if unlockModel.unlockedDirectory != nil {
                 unlockedFilesExperience
             } else if unlockModel.isUnlocked {
                 // Quorum reached: Step 01 collapses to calm green Ready, Step 02 promotes to top!
@@ -210,7 +225,7 @@ struct ContentView: View {
                 openFilesWaitingCard
             }
 
-            if unlockModel.scannedKeys.isEmpty && unlockModel.unlockedDirectory == nil {
+            if unlockModel.scannedKeys.isEmpty && unlockModel.unlockedDirectory == nil && unlockModel.unlockedNote == nil {
                 Divider().overlay(Heirloom.stoneLine).padding(.top, 4)
                 HStack {
                     Spacer()
@@ -750,6 +765,122 @@ struct ContentView: View {
         .background(Heirloom.vellum)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
+    }
+
+    // MARK: - In-Memory Unlocked Private Note View (zero files written to disk)
+
+    private func unlockedNoteExperience(_ note: InMemoryNote) -> some View {
+        ZStack {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("UNLOCKED IN MEMORY · ZERO FILES WRITTEN")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .tracking(1.0)
+                            .foregroundStyle(Heirloom.emerald)
+                        Text(note.filename)
+                            .font(Heirloom.serif(22, weight: .regular))
+                            .foregroundStyle(Heirloom.ink)
+                    }
+                    Spacer()
+                    if noteRevealed {
+                        Button {
+                            noteRevealed = false
+                        } label: {
+                            Label("Hide", systemImage: "eye.slash")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Heirloom.emerald)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Group {
+                    if noteRevealed {
+                        ScrollView {
+                            Text(note.text)
+                                .font(.system(size: 13.5, design: .monospaced))
+                                .foregroundStyle(Heirloom.ink)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                        }
+                        .frame(minHeight: 160, maxHeight: 320)
+                    } else {
+                        VStack(spacing: 12) {
+                            Image(systemName: "eye.slash.fill")
+                                .font(.system(size: 24))
+                                .foregroundStyle(Heirloom.emerald)
+                            Text("Private note hidden")
+                                .font(Heirloom.serif(18, weight: .semibold))
+                                .foregroundStyle(Heirloom.ink)
+                            Text("Make sure nobody can see your screen before revealing.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Heirloom.muted)
+                                .multilineTextAlignment(.center)
+                            Button {
+                                noteRevealed = true
+                            } label: {
+                                Label("Reveal Note", systemImage: "eye")
+                            }
+                            .buttonStyle(VellumPillButtonStyle())
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 180)
+                        .padding(16)
+                    }
+                }
+                .background(RoundedRectangle(cornerRadius: 12).fill(Heirloom.parchment))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Heirloom.emeraldLine, lineWidth: 1))
+
+                Button {
+                    UIPasteboard.general.setItems(
+                        [[UIPasteboard.typeAutomatic: note.text]],
+                        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)]
+                    )
+                    copiedRecently = true
+                } label: {
+                    Label(copiedRecently ? "Copied (auto-clears in 2 min)" : "Copy Note (auto-clears in 2 min)", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(VellumPillButtonStyle(fullWidth: true))
+
+                Button {
+                    noteRevealed = false
+                    unlockModel.clearAll()
+                } label: {
+                    Text("Close & Wipe from Memory")
+                }
+                .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
+            }
+            .padding(16)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Heirloom.vellum))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Heirloom.emeraldLine, lineWidth: 1))
+
+            if scenePhase != .active {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Heirloom.parchment)
+                    .overlay(
+                        VStack(spacing: 8) {
+                            Image(systemName: "lock.shield.fill")
+                                .font(.system(size: 28))
+                                .foregroundStyle(Heirloom.emerald)
+                            Text("Private Note hidden")
+                                .font(Heirloom.serif(18, weight: .semibold))
+                                .foregroundStyle(Heirloom.ink)
+                        }
+                    )
+            }
+        }
+        .onAppear {
+            noteRevealed = false
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                noteRevealed = false
+            }
+            if phase == .background {
+                unlockModel.wipeUnlockedFiles()
+            }
+        }
     }
 
     // MARK: - Screen 5: Unlocked Files + Save Folder to Files + Quiet Save as .zip

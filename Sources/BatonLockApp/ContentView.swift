@@ -7,6 +7,9 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Bindable var model: VaultModel
     @Environment(\.openWindow) private var openWindow
+    @State private var showInheritanceInfo = false
+    @State private var showPersonalInfo = false
+    @State private var noteRevealed = false
 
     var body: some View {
         ZStack {
@@ -53,7 +56,7 @@ struct ContentView: View {
                     .padding(.vertical, 12)
             }
         }
-        .frame(width: 550, height: 590)
+        .frame(width: 580, height: 650)
         .onDrop(of: [.fileURL], isTargeted: $model.isTargeted) { providers in
             handleDrop(providers: providers)
         }
@@ -80,7 +83,7 @@ struct ContentView: View {
                 Text("Baton Lock")
                     .font(Heirloom.serif(19, weight: .semibold))
                     .foregroundStyle(Heirloom.ink)
-                Text("Offline Vault & Key Studio for Baton Keys")
+                Text("Offline Split-Key Vault Studio")
                     .font(.system(size: 11.5, weight: .regular))
                     .foregroundStyle(Heirloom.muted)
             }
@@ -92,7 +95,7 @@ struct ContentView: View {
             } label: {
                 BadgePill(
                     icon: "lock.shield.fill",
-                    text: "No Network",
+                    text: "Offline",
                     tint: Heirloom.emerald,
                     bg: Heirloom.emeraldSoft,
                     border: Heirloom.emeraldLine
@@ -296,23 +299,32 @@ struct ContentView: View {
                 )
 
             Group {
-                switch model.stage {
-                case .idle:
-                    idleView
-                case .lockingReady(let selection):
-                    lockSetupView(selection: selection)
-                case .unlockingReady(let summary):
-                    unlockSetupView(summary: summary)
-                case .working(let mode, let fraction, let currentFile, let filesDone, let totalFiles):
-                    workingView(mode: mode, fraction: fraction, currentFile: currentFile, filesDone: filesDone, totalFiles: totalFiles)
-                case .vaultCreatedDone(let result):
-                    vaultCreatedDoneView(result: result)
-                case .vaultUpdatedDone(let result):
-                    vaultUpdatedDoneView(result: result)
-                case .keysDistributedDone(let setId):
-                    keysDistributedDoneView(setId: setId)
-                case .unlockedDone(let result):
-                    unlockedDoneView(result: result)
+                if model.personal.isActive {
+                    PersonalVaultStudioView(model: model.personal) {
+                        model.activeProcess = .lock
+                        model.inheritanceFlowSelected = false
+                    }
+                } else {
+                    switch model.stage {
+                    case .idle:
+                        idleView
+                    case .lockingReady(let selection):
+                        lockSetupView(selection: selection)
+                    case .unlockingReady(let summary):
+                        unlockSetupView(summary: summary)
+                    case .working(let mode, let fraction, let currentFile, let filesDone, let totalFiles):
+                        workingView(mode: mode, fraction: fraction, currentFile: currentFile, filesDone: filesDone, totalFiles: totalFiles)
+                    case .vaultCreatedDone(let result):
+                        vaultCreatedDoneView(result: result)
+                    case .vaultUpdatedDone(let result):
+                        vaultUpdatedDoneView(result: result)
+                    case .keysDistributedDone(let setId):
+                        keysDistributedDoneView(setId: setId)
+                    case .unlockedDone(let result):
+                        unlockedDoneView(result: result)
+                    case .unlockedNoteDone(let note, let archiveURL):
+                        unlockedNoteDoneView(note: note, archiveURL: archiveURL)
+                    }
                 }
             }
             .padding(22)
@@ -322,6 +334,12 @@ struct ContentView: View {
     // MARK: - Stage 1: Two Clear Processes (Create Vault | Open Vault)
 
     private var showTopSwitcher: Bool {
+        if model.personal.isActive {
+            if case .configure = model.personal.stage {
+                return true
+            }
+            return false
+        }
         if case .idle = model.stage, !(model.activeProcess == .lock && model.setupManifest != nil) {
             return true
         }
@@ -329,13 +347,14 @@ struct ContentView: View {
     }
 
     private var activeHandoffStep: Int? {
+        if model.personal.isActive { return nil }
         switch model.stage {
         case .idle:
             guard model.activeProcess == .lock, !model.standaloneCustomMode else { return nil }
             if let manifest = model.setupManifest {
                 return manifest.mode == .update ? nil : 2
             }
-            return 1
+            return model.inheritanceFlowSelected ? 1 : nil
         case .lockingReady:
             guard let manifest = model.setupManifest, manifest.mode != .update else { return nil }
             return 2
@@ -438,8 +457,10 @@ struct ContentView: View {
             dropZoneBox(
                 icon: model.isTargeted ? "arrow.down.doc.fill" : "folder.badge.plus",
                 title: model.isTargeted ? "Release to seal folder" : (isUpdate ? "Drop your updated folder here" : "Drop your vault folder here"),
-                subtitle: "Everything inside is encrypted locally on this Mac—even filenames are hidden."
-            )
+                subtitle: "Everything inside is encrypted locally on this Mac—even filenames are hidden. Click anywhere here to choose files."
+            ) {
+                model.chooseItemsToLock()
+            }
 
             Button {
                 model.chooseItemsToLock()
@@ -544,8 +565,10 @@ struct ContentView: View {
                 dropZoneBox(
                     icon: model.isTargeted ? "arrow.down.doc.fill" : "folder.badge.plus",
                     title: model.isTargeted ? "Release to seal" : "Drop a folder to seal\ninto a standalone vault",
-                    subtitle: "Creates an encrypted .zip.age vault and custom split recovery Key PDFs."
-                )
+                    subtitle: "Creates an encrypted .zip.age vault and custom split recovery Key PDFs. Click anywhere here to choose files."
+                ) {
+                    model.chooseItemsToLock()
+                }
 
                 Button {
                     model.chooseItemsToLock()
@@ -554,56 +577,40 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(EmeraldPillButtonStyle())
+            } else if !model.inheritanceFlowSelected {
+                vaultTypeChooserView
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("STEP 1 OF 4 · ON BATONKEYS.COM")
+                    Button {
+                        model.inheritanceFlowSelected = false
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text("Back")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundStyle(Heirloom.muted)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 2)
+
+                    Text("STEP 1 OF 4 · LOAD A BATONKEYS.COM SETUP FILE")
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(1.0)
                         .foregroundStyle(Heirloom.brass)
                     Text("Start your vault setup on batonkeys.com")
                         .font(Heirloom.serif(21, weight: .semibold))
                         .foregroundStyle(Heirloom.ink)
-                    Text("Create your vault setup in your browser and click Send setup to Baton Lock—your trustees load here automatically, while your decryption key and files never touch the internet.")
+                    Text("Create your vault setup on [batonkeys.com ↗](https://batonkeys.com/sets/new/baton-lock) and click Send setup to Baton Lock—your trustees load here automatically, or drop your .batonsetup file below.")
                         .font(.system(size: 13))
                         .foregroundStyle(Heirloom.muted)
+                        .tint(Heirloom.emerald)
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Button {
-                    model.openBatonKeysSetupInBrowser()
-                } label: {
-                    Text("Start on batonkeys.com ↗")
-                }
-                .buttonStyle(EmeraldPillButtonStyle())
-                .padding(.top, 4)
-
-                HStack(spacing: 10) {
-                    Rectangle()
-                        .fill(Heirloom.stoneLine)
-                        .frame(height: 1)
-                    Text("THEN LOAD A SETUP FILE")
-                        .font(.system(size: 10, weight: .semibold))
-                        .tracking(1.0)
-                        .foregroundStyle(Heirloom.brass)
-                        .fixedSize()
-                    Rectangle()
-                        .fill(Heirloom.stoneLine)
-                        .frame(height: 1)
-                }
-                .padding(.vertical, 6)
-
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(model.isTargeted ? Heirloom.emeraldSoft : Heirloom.parchment.opacity(0.65))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(
-                                    model.isTargeted ? Heirloom.emerald : Heirloom.stoneLine,
-                                    style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])
-                                )
-                        )
-
+                ClickableDropArea(isTargeted: model.isTargeted, action: { model.chooseSetupManifest() }) {
                     VStack(spacing: 12) {
                         ZStack {
                             Circle()
@@ -629,13 +636,10 @@ struct ContentView: View {
                                     Text("or")
                                         .font(.system(size: 12.5))
                                         .foregroundStyle(Heirloom.muted)
-                                    Button("choose a file…") {
-                                        model.chooseSetupManifest()
-                                    }
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(Heirloom.emerald)
-                                    .underline()
-                                    .buttonStyle(.plain)
+                                    Text("choose a file…")
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundStyle(Heirloom.emerald)
+                                        .underline()
                                 }
                             }
                         }
@@ -647,13 +651,152 @@ struct ContentView: View {
         }
     }
 
+    private var vaultTypeChooserView: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("CREATE A VAULT · OFFLINE")
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(1.0)
+                    .foregroundStyle(Heirloom.brass)
+                Text("Choose a vault type")
+                    .font(Heirloom.serif(21, weight: .semibold))
+                    .foregroundStyle(Heirloom.ink)
+            }
+
+            HStack(alignment: .top, spacing: 12) {
+                vaultTypeCard(
+                    title: "Inheritance Vault",
+                    icon: "person.2.fill",
+                    iconTint: Heirloom.emerald,
+                    iconBg: Heirloom.emeraldSoft,
+                    summary: "Create a vault for Baton Keys digital inheritance. Your encrypted vault is stored redundantly by Baton Keys, and your trustees hold the keys and are notified if you stop checking in.",
+                    infoTitle: "How Inheritance Vaults work",
+                    infoBody: "Sets up an encrypted vault tied to your Baton Keys check-in schedule and trustee roster—inner circle and outer circle—stored redundantly across two independent locations. Starts on batonkeys.com.",
+                    showInfo: $showInheritanceInfo,
+                    buttonTitle: "Start Inheritance Vault",
+                    isPrimary: true
+                ) {
+                    model.inheritanceFlowSelected = true
+                }
+
+                vaultTypeCard(
+                    title: "Personal Vault",
+                    icon: "key.horizontal.fill",
+                    iconTint: Heirloom.brass,
+                    iconBg: Heirloom.brassSoft,
+                    summary: "Create a standalone vault unlocked with your own n-of-m keys, with optional storage and monitoring through a Baton Keys account.",
+                    infoTitle: "How Personal Vaults work",
+                    infoBody: "Encrypt files or a private note offline and split the key into any n-of-m rule—no trustees, check-ins, or account required. Keep the encrypted vault file yourself, or host and monitor it on batonkeys.com.",
+                    showInfo: $showPersonalInfo,
+                    buttonTitle: "Create Personal Vault",
+                    isPrimary: false
+                ) {
+                    model.personal.startStandalone()
+                }
+            }
+            .frame(maxHeight: .infinity)
+        }
+    }
+
+    private func vaultTypeCard(
+        title: String,
+        icon: String,
+        iconTint: Color,
+        iconBg: Color,
+        summary: String,
+        infoTitle: String,
+        infoBody: String,
+        showInfo: Binding<Bool>,
+        buttonTitle: String,
+        isPrimary: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(iconBg)
+                        .frame(width: 28, height: 28)
+                    Image(systemName: icon)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(iconTint)
+                }
+
+                Text(title)
+                    .font(Heirloom.serif(16.5, weight: .semibold))
+                    .foregroundStyle(Heirloom.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+
+                Spacer(minLength: 2)
+
+                Button {
+                    showInfo.wrappedValue.toggle()
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Heirloom.muted)
+                }
+                .buttonStyle(.plain)
+                .help("More details")
+                .popover(isPresented: showInfo, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(infoTitle)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Heirloom.ink)
+                        Text(infoBody)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Heirloom.muted)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(14)
+                    .frame(width: 290)
+                    .background(Heirloom.vellum)
+                }
+            }
+
+            Text(summary)
+                .font(.system(size: 12.2))
+                .foregroundStyle(Heirloom.muted)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 8)
+
+            Group {
+                if isPrimary {
+                    Button(action: action) {
+                        Text(buttonTitle)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(EmeraldPillButtonStyle())
+                } else {
+                    Button(action: action) {
+                        Text(buttonTitle)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(VellumPillButtonStyle())
+                }
+            }
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Heirloom.parchment.opacity(0.65)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
+    }
+
     private var openIdleContent: some View {
         VStack(spacing: 14) {
             dropZoneBox(
                 icon: model.isTargeted ? "arrow.down.doc.fill" : "key.horizontal.fill",
                 title: model.isTargeted ? "Release to inspect" : "Drop an encrypted vault\nand recovery Key PDFs",
-                subtitle: "Combines trustees’ keys in memory and unlocks your vault privately on this Mac—no internet, no clipboard."
-            )
+                subtitle: "Combines recovery keys in memory and unlocks your vault privately on this Mac—no internet, no clipboard. Click anywhere here to choose a vault."
+            ) {
+                model.chooseArchiveToUnlock()
+            }
 
             HStack(spacing: 10) {
                 Button {
@@ -690,18 +833,8 @@ struct ContentView: View {
         }
     }
 
-    private func dropZoneBox(icon: String, title: String, subtitle: String) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(model.isTargeted ? Heirloom.emeraldSoft : Heirloom.parchment.opacity(0.65))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(
-                            model.isTargeted ? Heirloom.emerald : Heirloom.stoneLine,
-                            style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])
-                        )
-                )
-
+    private func dropZoneBox(icon: String, title: String, subtitle: String, onTap: (() -> Void)? = nil) -> some View {
+        ClickableDropArea(isTargeted: model.isTargeted, action: onTap) {
             VStack(spacing: 14) {
                 ZStack {
                     Circle()
@@ -1022,8 +1155,8 @@ struct ContentView: View {
                     Button {
                         model.startUnlocking()
                     } label: {
-                        Label("Unlock to Folder…", systemImage: "lock.open.fill")
-                            .frame(minWidth: 170)
+                        Label("Unlock Vault", systemImage: "lock.open.fill")
+                            .frame(minWidth: 150)
                     }
                     .buttonStyle(EmeraldPillButtonStyle())
                     .disabled(!model.canUnlockArchive)
@@ -1147,8 +1280,8 @@ struct ContentView: View {
                             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Heirloom.vellum))
                     } else {
                         Text(hasArchive
-                             ? "Click \"Unlock to Folder…\" to decrypt directly without exposing or copying the decryption key."
-                             : "Attach your .zip.age vault below to unlock directly, or click \"Reveal decryption key\" to copy it.")
+                             ? "Click “Unlock Vault” to decrypt directly without exposing or copying the decryption key."
+                             : "Attach your .zip.age vault below to unlock directly, or click “Reveal decryption key” to copy it.")
                             .font(.system(size: 11.5))
                             .foregroundStyle(Heirloom.muted)
                     }
@@ -1822,6 +1955,100 @@ struct ContentView: View {
 
     // MARK: - Stage 6: Unlocked Done
 
+    private func unlockedNoteDoneView(note: InMemoryNote, archiveURL: URL) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("UNLOCKED IN MEMORY · ZERO FILES WRITTEN")
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(1.0)
+                        .foregroundStyle(Heirloom.emerald)
+                    Text(note.filename)
+                        .font(Heirloom.serif(19, weight: .semibold))
+                        .foregroundStyle(Heirloom.ink)
+                }
+                Spacer()
+                HStack(spacing: 10) {
+                    Text("\(note.byteCount) B")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Heirloom.subtle)
+                    if noteRevealed {
+                        Button {
+                            noteRevealed = false
+                        } label: {
+                            Label("Hide", systemImage: "eye.slash")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .buttonStyle(VellumPillButtonStyle())
+                    }
+                }
+            }
+
+            Group {
+                if noteRevealed {
+                    ScrollView {
+                        Text(note.text)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(Heirloom.ink)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                    }
+                } else {
+                    VStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(Heirloom.emeraldSoft)
+                                .frame(width: 52, height: 52)
+                            Image(systemName: "eye.slash.fill")
+                                .font(.system(size: 20, weight: .medium))
+                                .foregroundStyle(Heirloom.emerald)
+                        }
+                        VStack(spacing: 4) {
+                            Text("Private note hidden")
+                                .font(Heirloom.serif(17, weight: .semibold))
+                                .foregroundStyle(Heirloom.ink)
+                            Text("Make sure nobody can see your screen before revealing.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Heirloom.muted)
+                                .multilineTextAlignment(.center)
+                        }
+                        Button {
+                            noteRevealed = true
+                        } label: {
+                            Label("Reveal Note", systemImage: "eye")
+                        }
+                        .buttonStyle(VellumPillButtonStyle())
+                        .padding(.top, 2)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(20)
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 10).fill(Heirloom.parchment))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Heirloom.emeraldLine, lineWidth: 1))
+
+            HStack(spacing: 10) {
+                Button("Save File to Disk…") {
+                    model.saveUnlockedNoteToDisk(note)
+                }
+                .buttonStyle(VellumPillButtonStyle())
+                Spacer()
+                Button("Close & Wipe from Memory") {
+                    noteRevealed = false
+                    model.reset()
+                }
+                .buttonStyle(EmeraldPillButtonStyle())
+            }
+        }
+        .onAppear {
+            noteRevealed = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            noteRevealed = false
+        }
+    }
+
     private func unlockedDoneView(result: ExtractResult) -> some View {
         VStack(spacing: 16) {
             Spacer(minLength: 4)
@@ -1980,6 +2207,59 @@ struct ContentView: View {
                     continuation.resume(returning: nil)
                 }
             }
+        }
+    }
+}
+
+private struct ClickableDropArea<Content: View>: View {
+    let isTargeted: Bool
+    var cornerRadius: CGFloat = 14
+    var dash: [CGFloat] = [6, 5]
+    let action: (() -> Void)?
+    @ViewBuilder let content: () -> Content
+
+    @State private var isHovering = false
+
+    var body: some View {
+        let active = isTargeted || (isHovering && action != nil)
+        let box = ZStack {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(isTargeted ? Heirloom.emeraldSoft : (active ? Heirloom.emeraldSoft.opacity(0.45) : Heirloom.parchment.opacity(0.65)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(
+                            active ? Heirloom.emerald : Heirloom.stoneLine,
+                            style: StrokeStyle(lineWidth: 1.5, dash: dash)
+                        )
+                )
+            content()
+        }
+        .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .onHover { hovering in
+            guard action != nil else { return }
+            if hovering != isHovering {
+                isHovering = hovering
+                if hovering {
+                    NSCursor.pointingHand.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
+        }
+        .onDisappear {
+            if isHovering {
+                isHovering = false
+                NSCursor.pop()
+            }
+        }
+
+        if let action {
+            Button(action: action) {
+                box
+            }
+            .buttonStyle(.plain)
+        } else {
+            box
         }
     }
 }

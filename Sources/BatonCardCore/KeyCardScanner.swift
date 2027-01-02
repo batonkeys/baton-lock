@@ -133,4 +133,42 @@ public enum KeyCardScanner {
     public static func extractDMS3Candidates(from text: String) -> [String] {
         extractKeyCandidates(from: text)
     }
+
+    /// Extracts selectable-text `DMS4FP/<SETID>/<26-CHAR-FP>` update verification codes
+    /// printed on Personal Vault Key PDFs. Does not interfere with DMS4/DMS3 key scanning.
+    public static func extractFingerprintCodes(from text: String) -> [(setId: String, fingerprint: String)] {
+        let pattern = #"D[\s-]*M[\s-]*S[\s-]*4[\s-]*F[\s-]*P[\s-]*/[\s-]*(?:[0-9A-Za-z][\s-]*){8}/[\s-]*(?:[0-9A-Za-z][\s-]*){25}[0-9A-Za-z]"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return []
+        }
+        let ns = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        var out: [(setId: String, fingerprint: String)] = []
+        var seen = Set<String>()
+        for m in matches {
+            let raw = ns.substring(with: m.range)
+            if let parsed = BatonCardPayload.parseFingerprintCode(raw),
+               let sid = parsed.setId {
+                let key = "\(sid)/\(parsed.fingerprint)"
+                if seen.insert(key).inserted {
+                    out.append((setId: sid, fingerprint: parsed.fingerprint))
+                }
+            }
+        }
+        return out
+    }
+
+    /// Reads the selectable-text 128-bit `DMS4FP/...` update verification code from a Personal Vault Key PDF.
+    public static func scanFingerprintFromPDF(at url: URL) throws -> (setId: String, fingerprint: String) {
+        guard let doc = PDFDocument(url: url) else {
+            throw KeyScanError.unreadableFile(url.lastPathComponent)
+        }
+        for idx in 0..<doc.pageCount {
+            guard let page = doc.page(at: idx), let text = page.string else { continue }
+            if let first = extractFingerprintCodes(from: text).first {
+                return first
+            }
+        }
+        throw KeyScanError.noKeyFound(url.lastPathComponent)
+    }
 }

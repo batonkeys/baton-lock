@@ -83,11 +83,13 @@ enum VaultStage {
     case vaultUpdatedDone(VaultUpdatedResult)
     case keysDistributedDone(setId: String)
     case unlockedDone(ExtractResult)
+    case unlockedNoteDone(InMemoryNote, sourceArchiveURL: URL)
 }
 
 @MainActor
 @Observable
 final class VaultModel {
+    let personal = PersonalVaultModel()
     var activeProcess: AppProcess = .lock
     var stage: VaultStage = .idle
     var unlockMethod: UnlockMethod = .recoveryKeys
@@ -98,6 +100,7 @@ final class VaultModel {
 
     // Vault + Keys creation state (non-secret metadata)
     var setupManifest: BatonSetupManifest?
+    var inheritanceFlowSelected: Bool = false
     var standaloneCustomMode: Bool = false
     var ownerName: String = NSFullUserName()
     var backupContactName: String = ""
@@ -222,7 +225,29 @@ final class VaultModel {
     // MARK: - Lifecycle & Secure Cleanup
 
     func switchProcess(_ process: AppProcess) {
-        guard process != activeProcess else { return }
+        if personal.isActive {
+            if personal.isSealing || personal.hasPendingKeys {
+                errorMessage = personal.isSealing
+                    ? "Wait for the current Personal Vault to finish sealing before switching modes."
+                    : "Save or clear your pending Personal Vault Key PDFs before switching modes."
+                return
+            }
+            personal.resetInputs()
+            personal.isActive = false
+            personal.hostedManifest = nil
+            errorMessage = nil
+            activeProcess = process
+            inheritanceFlowSelected = false
+            stage = .idle
+            return
+        }
+        if process == activeProcess {
+            if process == .lock, case .idle = stage, setupManifest == nil, !standaloneCustomMode, inheritanceFlowSelected {
+                inheritanceFlowSelected = false
+                errorMessage = nil
+            }
+            return
+        }
         if isWorking || hasUndistributedKeys {
             errorMessage = isWorking
                 ? "Please wait for the current vault operation to finish before switching modes."
@@ -233,6 +258,7 @@ final class VaultModel {
         clearSecrets()
         errorMessage = nil
         activeProcess = process
+        inheritanceFlowSelected = false
         stage = .idle
     }
 
@@ -263,6 +289,7 @@ final class VaultModel {
 
     func resetToStart() {
         setupManifest = nil
+        inheritanceFlowSelected = false
         standaloneCustomMode = false
         reset()
     }
@@ -524,6 +551,13 @@ final class VaultModel {
     }
 
     func handleIncoming(urls: [URL]) {
+        if let personalUploaded = urls.first(where: { $0.scheme?.lowercased() == "batonlock" && $0.host?.lowercased() == "personal-uploaded" }) {
+            if let cb = BatonSetupManifest.parsePersonalUploadedCallback(from: personalUploaded) {
+                _ = personal.confirmHostedUpload(setId: cb.setId, handoffId: cb.handoffId)
+            }
+            return
+        }
+
         if let uploadedLink = urls.first(where: { $0.scheme?.lowercased() == "batonlock" && $0.host?.lowercased() == "uploaded" }) {
             if let confirmedId = BatonSetupManifest.parseUploadedSetId(from: uploadedLink) {
                 confirmUpload(setId: confirmedId)
@@ -546,8 +580,14 @@ final class VaultModel {
             }
             do {
                 let manifest = try BatonSetupManifest.load(fromSetupURL: setupLink)
+                if manifest.isPersonal {
+                    personal.loadPersonalManifest(manifest)
+                    NSApp.activate(ignoringOtherApps: true)
+                    return
+                }
                 destroyAllEphemeralDirectories()
                 setupManifest = manifest
+                inheritanceFlowSelected = true
                 standaloneCustomMode = false
                 activeProcess = .lock
                 clearError()
@@ -581,7 +621,12 @@ final class VaultModel {
         if let setupURL = setupURLs.first {
             do {
                 let manifest = try BatonSetupManifest.load(from: setupURL)
+                if manifest.isPersonal {
+                    personal.loadPersonalManifest(manifest)
+                    return
+                }
                 setupManifest = manifest
+                inheritanceFlowSelected = true
                 standaloneCustomMode = false
                 activeProcess = .lock
                 clearError()
@@ -592,6 +637,12 @@ final class VaultModel {
             if otherURLs.isEmpty && keyCandidateURLs.isEmpty && ageURLs.isEmpty {
                 return
             }
+        }
+
+        // 1b. Active Personal Vault Step 2 -> attach dropped files/folders
+        if personal.isActive, case .configure = personal.stage, personal.configureStep == 2 {
+            personal.setSelectedFiles(from: fileURLs)
+            return
         }
 
         // 2. Already in Open Vault -> attach .zip.age or add keys
@@ -707,7 +758,13 @@ final class VaultModel {
             guard !isWorking && !hasUndistributedKeys else { return }
             retainScopedSources([url])
             do {
-                setupManifest = try BatonSetupManifest.load(from: url)
+                let loaded = try BatonSetupManifest.load(from: url)
+                if loaded.isPersonal {
+                    personal.loadPersonalManifest(loaded)
+                    return
+                }
+                setupManifest = loaded
+                inheritanceFlowSelected = true
                 standaloneCustomMode = false
                 activeProcess = .lock
                 clearError()
@@ -1236,6 +1293,31 @@ final class VaultModel {
             secretBytes = recovered
         }
 
+        // True in-memory Private Note path (<= 1 MiB ciphertext): decrypt and inspect
+        // strictly in RAM BEFORE prompting for a destination folder or touching disk.
+        let inMemoryThresholdBytes: UInt64 = 1_048_576
+        if summary.archiveSize <= inMemoryThresholdBytes {
+            var localKey = secretBytes
+            defer { ShamirSecretSharing.zeroize(&localKey) }
+            do {
+                let ctData = try Data(contentsOf: summary.url)
+                var plainZip = try AgeCrypto.decrypt(ctData, secretBytes: localKey)
+                defer { AgeCrypto.zeroizeData(&plainZip) }
+                if let note = try ZipArchiveReader.extractSingleTextNoteInMemory(from: plainZip) {
+                    AgeCrypto.zeroizeData(&plainZip)
+                    ShamirSecretSharing.zeroize(&localKey)
+                    releaseScopedSources()
+                    clearSecrets()
+                    errorMessage = nil
+                    stage = .unlockedNoteDone(note, sourceArchiveURL: summary.url)
+                    return
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+        }
+
         let panel = NSOpenPanel()
         panel.title = "Choose Folder for Unlocked Files"
         panel.prompt = "Unlock Here"
@@ -1344,6 +1426,20 @@ final class VaultModel {
                     model.errorMessage = error.localizedDescription
                     model.stage = .unlockingReady(summary)
                 }
+            }
+        }
+    }
+
+    func saveUnlockedNoteToDisk(_ note: InMemoryNote) {
+        let panel = NSSavePanel()
+        panel.title = "Save Unlocked Note"
+        panel.nameFieldStringValue = ZipArchiveWriter.sanitizeNoteFilename(note.filename)
+        panel.allowedContentTypes = [.plainText]
+        if panel.runModal() == .OK, let dst = panel.url {
+            do {
+                try Data(note.text.utf8).write(to: dst, options: .atomic)
+            } catch {
+                errorMessage = error.localizedDescription
             }
         }
     }

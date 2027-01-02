@@ -14,7 +14,7 @@ struct ScannedKeyItem: Identifiable, Equatable {
     let sourceLabel: String
 
     var circleDescription: String {
-        shareCount == 2 ? "Inner circle" : (shareCount == 1 ? "Outer circle" : "\(shareCount) shares")
+        shareCount == 1 ? "1 share" : "\(shareCount) shares"
     }
 }
 
@@ -60,6 +60,7 @@ final class UnlockModel: ObservableObject {
     @Published var extractCurrentFile: String = ""
     @Published var unlockedDirectory: URL?
     @Published var unlockedFiles: [UnlockedFileItem] = []
+    @Published var unlockedNote: InMemoryNote?
     @Published var exportedZipURL: URL?
 
     private var extractTask: Task<Void, Never>?
@@ -386,12 +387,63 @@ final class UnlockModel: ObservableObject {
         extractCurrentFile = "Decrypting vault…"
         statusBanner = nil
 
+        let opId = UUID()
+        activeUnlockSessionId = opId
+        let model = self
+        let archiveSize = archiveSummary?.fileSize ?? UInt64.max
+
+        // True in-memory Private Note path (<= 1 MiB ciphertext): decrypt and inspect
+        // strictly in RAM BEFORE creating any temp .zip or disk extract directory.
+        if archiveSize <= 1_048_576 {
+            extractTask = Task.detached(priority: .userInitiated) {
+                var localKey = secretBytes
+                defer { ShamirSecretSharing.zeroize(&localKey) }
+                do {
+                    let ctData = try Data(contentsOf: ageURL)
+                    var plainZip = try AgeCrypto.decrypt(ctData, secretBytes: localKey)
+                    defer { AgeCrypto.zeroizeData(&plainZip) }
+                    if let note = try ZipArchiveReader.extractSingleTextNoteInMemory(from: plainZip) {
+                        AgeCrypto.zeroizeData(&plainZip)
+                        ShamirSecretSharing.zeroize(&localKey)
+                        await MainActor.run {
+                            guard model.activeUnlockSessionId == opId else { return }
+                            model.isExtracting = false
+                            model.extractProgress = 1.0
+                            model.unlockedNote = note
+                            model.statusBanner = nil
+                            model.triggerHaptic(.success)
+                        }
+                        return
+                    }
+                    AgeCrypto.zeroizeData(&plainZip)
+                } catch {
+                    await MainActor.run {
+                        guard model.activeUnlockSessionId == opId else { return }
+                        model.isExtracting = false
+                        model.extractProgress = 0
+                        model.extractCurrentFile = ""
+                        model.statusBanner = (true, error.localizedDescription)
+                        model.triggerHaptic(.error)
+                    }
+                    return
+                }
+                let fallbackKey = localKey
+                await MainActor.run {
+                    guard model.activeUnlockSessionId == opId else { return }
+                    model.extractArchiveToDisk(ageURL: ageURL, secretBytes: fallbackKey, opId: opId)
+                }
+            }
+            return
+        }
+
+        extractArchiveToDisk(ageURL: ageURL, secretBytes: secretBytes, opId: opId)
+    }
+
+    private func extractArchiveToDisk(ageURL: URL, secretBytes: [UInt8], opId: UUID) {
         let folderName = setId.map { "Baton Keys Vault (\($0))" } ?? "Baton Keys Vault"
         let destDir = Self.makeEphemeralExtractDirectory(folderName: folderName)
         let tempZipURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("baton-ios-dec-\(UUID().uuidString).zip")
-        let opId = UUID()
-        activeUnlockSessionId = opId
         let model = self
 
         extractTask = Task.detached(priority: .userInitiated) {
@@ -514,6 +566,7 @@ final class UnlockModel: ObservableObject {
         }
         unlockedDirectory = nil
         unlockedFiles = []
+        unlockedNote = nil
         extractProgress = 0
         extractCurrentFile = ""
     }

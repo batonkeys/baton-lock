@@ -17,6 +17,7 @@
 		AA0000110000000000000001 /* HandoffStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000110000000000000001 /* HandoffStore.swift */; };
 		AA0000120000000000000001 /* CreateVaultModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000120000000000000001 /* CreateVaultModel.swift */; };
 		AA0000130000000000000001 /* CreateVaultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000130000000000000001 /* CreateVaultView.swift */; };
+		AA0000140000000000000001 /* PersonalVaultIOS.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000140000000000000001 /* PersonalVaultIOS.swift */; };
 		AA0000070000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000070000000000000001 /* Assets.xcassets */; };
 		AA0000080000000000000001 /* BatonCardCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000010000000000000001 /* BatonCardCore */; };
 		AA0000090000000000000001 /* BatonZipCore in Frameworks */ = {isa = PBXBuildFile; productRef = PP0000020000000000000001 /* BatonZipCore */; };
@@ -37,6 +38,7 @@
 		BB0000110000000000000001 /* HandoffStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandoffStore.swift; sourceTree = "<group>"; };
 		BB0000120000000000000001 /* CreateVaultModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateVaultModel.swift; sourceTree = "<group>"; };
 		BB0000130000000000000001 /* CreateVaultView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateVaultView.swift; sourceTree = "<group>"; };
+		BB0000140000000000000001 /* PersonalVaultIOS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalVaultIOS.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -73,6 +75,7 @@
 				BB0000110000000000000001 /* HandoffStore.swift */,
 				BB0000120000000000000001 /* CreateVaultModel.swift */,
 				BB0000130000000000000001 /* CreateVaultView.swift */,
+				BB0000140000000000000001 /* PersonalVaultIOS.swift */,
 				BB0000070000000000000001 /* Assets.xcassets */,
 				BB0000080000000000000001 /* Info.plist */,
 				BB0000090000000000000001 /* BatonLock.entitlements */,
@@ -174,6 +177,7 @@
 				AA0000110000000000000001 /* HandoffStore.swift in Sources */,
 				AA0000120000000000000001 /* CreateVaultModel.swift in Sources */,
 				AA0000130000000000000001 /* CreateVaultView.swift in Sources */,
+				AA0000140000000000000001 /* PersonalVaultIOS.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

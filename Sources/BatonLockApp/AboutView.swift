@@ -28,7 +28,7 @@ struct AboutView: View {
                     Spacer()
                 }
 
-                Text("Free, zero-network vault and recovery key studio for Baton Keys. Seal folders into post-quantum hybrid age v1.3 (.zip.age) vaults with encrypted filenames, create self-tested Shamir recovery Key PDFs, update vaults without replacing keys, and unlock vaults completely offline.")
+                Text("Free, zero-network split-key vault studio for Personal Vaults and Baton Keys digital inheritance. Seal folders or private notes into post-quantum hybrid age v1.3 (.zip.age) vaults with encrypted filenames, create self-tested Shamir recovery Key PDFs, update vaults without replacing keys, and unlock vaults completely offline.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(Heirloom.ink)
                     .lineSpacing(2)

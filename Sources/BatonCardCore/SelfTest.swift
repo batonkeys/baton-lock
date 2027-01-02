@@ -43,6 +43,48 @@ public struct GeneratedKeySet: Sendable {
     public let keys: [GeneratedHolderKey]
 }
 
+public enum QuorumPolicy: Sendable, Equatable {
+    case circles(family: Int, friends: Int)
+    case threshold(needed: Int, total: Int)
+}
+
+public struct PersonalKeySpec: Codable, Sendable, Identifiable, Equatable {
+    public let index: Int // 1-based
+    public let label: String
+
+    public var id: Int { index }
+
+    public init(index: Int, label: String = "") {
+        self.index = index
+        self.label = label
+    }
+
+    public var displayTitle: String {
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "Key \(index)" : trimmed
+    }
+}
+
+public struct GeneratedPersonalKey: Sendable {
+    public let spec: PersonalKeySpec
+    public let shareCount: Int
+    public let payload: String
+    public let pdfFilename: String
+}
+
+public struct GeneratedPersonalKeySet: Sendable {
+    public let setId: String
+    public let createdDate: String
+    public let vaultName: String
+    public let threshold: Int
+    public let totalKeys: Int
+    public let verifier: String
+    public let publicKeyFingerprint: String
+    public let publicKey: String
+    public let testedGroups: Int
+    public let keys: [GeneratedPersonalKey]
+}
+
 public enum SelfTestError: Error, LocalizedError, Equatable {
     case failed(String)
 
@@ -200,6 +242,171 @@ public enum BatonKeyGenerator {
             testedGroups: allowedGroups.count + forbiddenGroups.count,
             keys: generatedKeys
         )
+    }
+
+    public static let maxPersonalKeys = 12
+
+    /// Splits a 32-byte post-quantum (or legacy X25519) secret seed into plain n-of-m
+    /// DMS4 Personal Vault keys (1 share per card, 2 <= n <= m <= 12) and exhaustively
+    /// verifies every minimal allowed group C(m, n) and maximal forbidden group C(m, n-1).
+    public static func generatePersonalKeySet(
+        secretBytes: [UInt8],
+        publicKey: String,
+        setId: String,
+        createdDate: String,
+        vaultName: String,
+        threshold: Int,
+        keys: [PersonalKeySpec]
+    ) throws -> GeneratedPersonalKeySet {
+        guard secretBytes.count == BatonCardPayload.secretByteLength else {
+            throw SelfTestError.failed("Private key must be 32 bytes.")
+        }
+        let total = keys.count
+        guard threshold >= 2, total >= threshold, total <= maxPersonalKeys else {
+            throw SelfTestError.failed("Personal Vault keys require 2 <= threshold <= total <= \(maxPersonalKeys).")
+        }
+        let keyKind: AgeKeyKind = AgeCrypto.isValidX25519PublicKey(publicKey) ? .x25519 : .pq
+        let cardVersion = keyKind == .x25519 ? BatonCardPayload.legacyVersion : BatonCardPayload.version
+        guard let derivedPublicKey = try? AgeCrypto.publicKey(fromSecretBytes: secretBytes, kind: keyKind),
+              derivedPublicKey == publicKey else {
+            throw SelfTestError.failed("Private key does not match the vault public key.")
+        }
+
+        var secret = secretBytes
+        defer { ShamirSecretSharing.zeroize(&secret) }
+
+        var allShares = try ShamirSecretSharing.split(
+            secret: secret,
+            shares: total,
+            threshold: threshold
+        )
+        defer {
+            for i in allShares.indices { ShamirSecretSharing.zeroize(&allShares[i]) }
+        }
+
+        let indices = Array(0..<total)
+        let allowedGroups = combinations(indices, threshold)
+        let forbiddenGroups = combinations(indices, threshold - 1)
+        guard !allowedGroups.isEmpty && !forbiddenGroups.isEmpty else {
+            throw SelfTestError.failed("No quorum groups to verify.")
+        }
+
+        // Verify every minimal allowed group C(m, n) recovers the exact 32-byte seed.
+        for group in allowedGroups {
+            let groupShares = group.map { allShares[$0] }
+            var recovered = try ShamirSecretSharing.combine(shares: groupShares)
+            let ok = constantTimeEqual(recovered, secret)
+            ShamirSecretSharing.zeroize(&recovered)
+            guard ok else {
+                throw SelfTestError.failed("An allowed \(threshold)-of-\(total) group failed to recover the vault private key.")
+            }
+        }
+
+        // Encode every DMS4 card payload and round-trip verify.
+        let verifier = BatonCardPayload.cardVerifier(setId: setId, publicKey: publicKey)
+        let fingerprint = BatonCardPayload.publicKeyFingerprint(setId: setId, publicKey: publicKey)
+        var generated: [GeneratedPersonalKey] = []
+        generated.reserveCapacity(total)
+        var payloads: [String] = []
+        payloads.reserveCapacity(total)
+
+        for (i, spec) in keys.enumerated() {
+            let share = allShares[i]
+            let payload = try BatonCardPayload.encodeCard(
+                setId: setId,
+                threshold: threshold,
+                shares: [share],
+                verifier: verifier,
+                version: cardVersion
+            )
+            let decoded = try BatonCardPayload.decodeCard(payload)
+            guard decoded.setId == setId,
+                  decoded.threshold == threshold,
+                  decoded.shares == [share] else {
+                throw SelfTestError.failed("Encoded key \(spec.index) did not round-trip cleanly.")
+            }
+            payloads.append(payload)
+            generated.append(GeneratedPersonalKey(
+                spec: spec,
+                shareCount: 1,
+                payload: payload,
+                pdfFilename: KeyCardPDF.personalFilename(
+                    createdDate: createdDate,
+                    setId: setId,
+                    keyIndex: spec.index,
+                    label: spec.label
+                )
+            ))
+        }
+
+        // Verify every maximal forbidden group C(m, n - 1) cannot reconstruct the secret.
+        for group in forbiddenGroups {
+            if threshold == 2 {
+                let res = try BatonCardPayload.combineCards([payloads[group[0]]])
+                guard res.secretBytes == nil, res.have == 1, res.needed == 2 else {
+                    throw SelfTestError.failed("A single key unexpectedly satisfied threshold 2.")
+                }
+            } else {
+                let groupShares = group.map { allShares[$0] }
+                if var recovered = try? ShamirSecretSharing.combine(shares: groupShares) {
+                    let matched = constantTimeEqual(recovered, secret)
+                    ShamirSecretSharing.zeroize(&recovered)
+                    if matched {
+                        throw SelfTestError.failed("A forbidden \(threshold - 1)-key group recovered the vault private key.")
+                    }
+                }
+            }
+        }
+
+        // End-to-end combine check on encoded card texts for the first allowed group.
+        let sampleTexts = allowedGroups[0].map { payloads[$0] }
+        let combined = try BatonCardPayload.combineCards(sampleTexts)
+        guard combined.publicKey == publicKey,
+              var recBytes = combined.secretBytes else {
+            throw SelfTestError.failed("Encoded Personal Vault key texts failed end-to-end combine verification.")
+        }
+        let matches = constantTimeEqual(recBytes, secret)
+        ShamirSecretSharing.zeroize(&recBytes)
+        guard matches else {
+            throw SelfTestError.failed("Reconstructed private key did not match original.")
+        }
+
+        return GeneratedPersonalKeySet(
+            setId: setId,
+            createdDate: createdDate,
+            vaultName: vaultName,
+            threshold: threshold,
+            totalKeys: total,
+            verifier: verifier,
+            publicKeyFingerprint: fingerprint,
+            publicKey: publicKey,
+            testedGroups: allowedGroups.count + forbiddenGroups.count,
+            keys: generated
+        )
+    }
+
+    /// Derives the authoritative public key directly from a quorum of existing DMS4/DMS3 cards
+    /// (used for Personal Vault edits and quorum-verified replacements), rejecting any mismatch
+    /// with a supplied `expectedPublicKey` if provided.
+    public static func deriveVerifiedPublicKey(
+        setId: String,
+        expectedPublicKey: String? = nil,
+        cardPayloads: [String]
+    ) throws -> String {
+        let combined = try BatonCardPayload.combineCards(cardPayloads)
+        if var bytes = combined.secretBytes {
+            ShamirSecretSharing.zeroize(&bytes)
+        }
+        guard combined.setId == setId else {
+            throw CardError.mixedSets("These keys belong to Set \(combined.setId), not Set \(setId).")
+        }
+        guard let derivedPK = combined.publicKey else {
+            throw CardError.combineFailed("Need \(combined.needed) keys to verify this vault (\(combined.have) provided).")
+        }
+        if let expected = expectedPublicKey, expected != derivedPK {
+            throw CardError.conflictingCards("The update key does not match the distributed keys for Set \(setId). Sealing refused.")
+        }
+        return derivedPK
     }
 
     private static func constantTimeEqual(_ a: [UInt8], _ b: [UInt8]) -> Bool {

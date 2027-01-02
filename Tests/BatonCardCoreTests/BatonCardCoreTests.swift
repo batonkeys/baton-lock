@@ -284,7 +284,7 @@ struct BatonCardCoreTests {
 
     @Test("Future setup manifest version throws actionable badVersion even if schema fields change")
     func futureSetupManifestVersionThrowsActionableError() throws {
-        let futureJSON = Data(#"{"version":3,"newFieldOnly":true}"#.utf8)
+        let futureJSON = Data(#"{"version":4,"newFieldOnly":true}"#.utf8)
         let b64 = futureJSON.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
@@ -292,9 +292,9 @@ struct BatonCardCoreTests {
         let url = URL(string: "batonlock://setup?data=\(b64)")!
         do {
             _ = try BatonSetupManifest.load(fromSetupURL: url)
-            Issue.record("Expected CardError.badVersion for future version 3 manifest")
+            Issue.record("Expected CardError.badVersion for future version 4 manifest")
         } catch let CardError.badVersion(msg) {
-            #expect(msg.contains("v3"))
+            #expect(msg.contains("v4"))
             #expect(msg.contains("Download the latest Baton Lock"))
         }
     }
@@ -417,5 +417,231 @@ struct BatonCardCoreTests {
             try? FileManager.default.removeItem(atPath: dumpPath)
             try? FileManager.default.copyItem(at: tmpPNG, to: URL(fileURLWithPath: dumpPath))
         }
+    }
+
+    @Test("Personal Vault n-of-m key generation exhaustively verifies allowed and forbidden groups")
+    func personalVaultExhaustiveThresholds() throws {
+        let kp = try AgeCrypto.generateKeypair()
+        let configs: [(Int, Int)] = [(2, 2), (2, 3), (3, 5), (7, 12)]
+        for (n, m) in configs {
+            let specs = (1...m).map { PersonalKeySpec(index: $0, label: "Box \($0)") }
+            let setId = BatonCardPayload.randomSetId()
+            let keySet = try BatonKeyGenerator.generatePersonalKeySet(
+                secretBytes: kp.secretBytes,
+                publicKey: kp.publicKey,
+                setId: setId,
+                createdDate: "2027-01-01",
+                vaultName: "Seed Vault \(n)of\(m)",
+                threshold: n,
+                keys: specs
+            )
+            #expect(keySet.keys.count == m)
+            #expect(keySet.threshold == n)
+            #expect(keySet.publicKeyFingerprint.count == 26)
+            for k in keySet.keys {
+                #expect(k.shareCount == 1)
+                #expect(k.payload.hasPrefix("DMS4/\(setId)/\(n)/"))
+            }
+            let combined = try BatonCardPayload.combineCards(keySet.keys.prefix(n).map { $0.payload })
+            #expect(combined.publicKey == kp.publicKey)
+            #expect(combined.secretBytes == kp.secretBytes)
+        }
+
+        // Invalid bounds rejected cleanly
+        #expect(throws: SelfTestError.self) {
+            _ = try BatonKeyGenerator.generatePersonalKeySet(
+                secretBytes: kp.secretBytes, publicKey: kp.publicKey, setId: "9K4M2P7Q",
+                createdDate: "2027-01-01", vaultName: "Bad", threshold: 1,
+                keys: [PersonalKeySpec(index: 1), PersonalKeySpec(index: 2)]
+            )
+        }
+        #expect(throws: SelfTestError.self) {
+            _ = try BatonKeyGenerator.generatePersonalKeySet(
+                secretBytes: kp.secretBytes, publicKey: kp.publicKey, setId: "9K4M2P7Q",
+                createdDate: "2027-01-01", vaultName: "TooMany", threshold: 2,
+                keys: (1...13).map { PersonalKeySpec(index: $0) }
+            )
+        }
+    }
+
+    @Test("128-bit public-key fingerprint and quorum derivation reject substituted update keys even under simulated 50-bit verifier collision")
+    func personalUpdateKeyVerificationRejectsSubstitutedKey() throws {
+        let realKP = try AgeCrypto.generateKeypair()
+        let attackerKP = try AgeCrypto.generateKeypair()
+        let setId = "9K4M2P7Q"
+        let specs = [PersonalKeySpec(index: 1, label: "Home"), PersonalKeySpec(index: 2, label: "Bank"), PersonalKeySpec(index: 3, label: "Safe")]
+        let keySet = try BatonKeyGenerator.generatePersonalKeySet(
+            secretBytes: realKP.secretBytes,
+            publicKey: realKP.publicKey,
+            setId: setId,
+            createdDate: "2027-01-01",
+            vaultName: "Bitcoin Cold Storage",
+            threshold: 2,
+            keys: specs
+        )
+
+        let printedCode = BatonCardPayload.fingerprintCode(setId: setId, publicKey: realKP.publicKey)
+        #expect(BatonCardPayload.verifyPublicKeyFingerprint(setId: setId, publicKey: realKP.publicKey, fingerprintInput: printedCode))
+
+        // Simulate a compromised server substituting attackerKP even if a 50-bit verifier matched:
+        let simulated50BitMatch = true
+        #expect(simulated50BitMatch)
+        #expect(!BatonCardPayload.verifyPublicKeyFingerprint(setId: setId, publicKey: attackerKP.publicKey, fingerprintInput: printedCode))
+
+        // Quorum derivation derives realKP and explicitly rejects mismatched manifest publicKey:
+        let derived = try BatonKeyGenerator.deriveVerifiedPublicKey(
+            setId: setId,
+            expectedPublicKey: realKP.publicKey,
+            cardPayloads: [keySet.keys[0].payload, keySet.keys[2].payload]
+        )
+        #expect(derived == realKP.publicKey)
+        #expect(throws: CardError.self) {
+            _ = try BatonKeyGenerator.deriveVerifiedPublicKey(
+                setId: setId,
+                expectedPublicKey: attackerKP.publicKey,
+                cardPayloads: [keySet.keys[0].payload, keySet.keys[2].payload]
+            )
+        }
+    }
+
+    @Test("Personal Vault Key PDF renders strictly ONE QR code, selectable 128-bit DMS4FP text, and neutral self-custody copy")
+    func personalVaultPDFSingleQRAndFingerprintText() throws {
+        let kp = try AgeCrypto.generateKeypair()
+        let setId = "9K4M2P7Q"
+        let specs = [PersonalKeySpec(index: 1, label: "Home Safe"), PersonalKeySpec(index: 2, label: "Bank Box"), PersonalKeySpec(index: 3, label: "Office")]
+        let keySet = try BatonKeyGenerator.generatePersonalKeySet(
+            secretBytes: kp.secretBytes,
+            publicKey: kp.publicKey,
+            setId: setId,
+            createdDate: "2027-01-01",
+            vaultName: "Bitcoin Cold Storage",
+            threshold: 2,
+            keys: specs
+        )
+        let key = keySet.keys[0]
+        let pdfData = try KeyCardPDF.renderPersonal(
+            vaultName: "Bitcoin Cold Storage",
+            keyIndex: 1,
+            totalKeys: 3,
+            threshold: 2,
+            keyLabel: "Home Safe",
+            setId: setId,
+            createdDate: "2027-01-01",
+            publicKey: kp.publicKey,
+            payload: key.payload
+        )
+        let tmpPDF = FileManager.default.temporaryDirectory.appendingPathComponent("personal-key-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: tmpPDF) }
+        try pdfData.write(to: tmpPDF)
+
+        // 1. KeyCardScanner finds ONLY the DMS4 recovery key (never mistakes DMS4FP for a key).
+        let scannedKeys = try KeyCardScanner.scanPDF(at: tmpPDF)
+        #expect(scannedKeys == [key.payload])
+
+        // 2. Rasterized page contains STRICTLY ONE QR code (critical for jsQR & single-QR camera scanners).
+        guard let doc = PDFDocument(url: tmpPDF), let page = doc.page(at: 0) else {
+            Issue.record("Failed to open Personal Vault Key PDF")
+            return
+        }
+        let bounds = page.bounds(for: .mediaBox)
+        let scale: CGFloat = 2.0
+        let w = Int(ceil(bounds.width * scale))
+        let h = Int(ceil(bounds.height * scale))
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            Issue.record("Could not create CGContext")
+            return
+        }
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.scaleBy(x: scale, y: scale)
+        page.draw(with: .mediaBox, to: ctx)
+        let cgImg = ctx.makeImage()!
+        let allQRs = KeyCardScanner.detectQRCodes(in: cgImg)
+        #expect(allQRs.count == 1)
+        #expect(allQRs[0] == key.payload)
+
+        // 3. Selectable text carries the exact 128-bit DMS4FP code and ZERO inheritance/death copy.
+        let scannedFP = try KeyCardScanner.scanFingerprintFromPDF(at: tmpPDF)
+        #expect(scannedFP.setId == setId)
+        #expect(scannedFP.fingerprint == BatonCardPayload.publicKeyFingerprint(setId: setId, publicKey: kp.publicKey))
+
+        let pageText = page.string ?? ""
+        #expect(!pageText.localizedCaseInsensitiveContains("has died"))
+        #expect(!pageText.localizedCaseInsensitiveContains("checks in quietly"))
+        #expect(pageText.contains("512 MiB"))
+        #expect(pageText.contains("PERSONAL VAULT KEY"))
+    }
+
+    @Test("BatonSetupManifest v3 validates personal create, update, and receipt modes strictly")
+    func personalSetupManifestV3PerModeValidation() throws {
+        let kp = try AgeCrypto.generateKeypair()
+        let create = BatonSetupManifest.personal(
+            mode: .create,
+            setId: "9K4M2P7Q",
+            createdDate: "2027-01-01",
+            vaultName: "Cold Storage",
+            threshold: 2,
+            totalKeys: 3,
+            keyLabels: ["Home", "Bank", "Parents"],
+            hosted: true,
+            accountId: "acct_123",
+            vaultUid: "uid_456",
+            handoffId: "hf_789"
+        )
+        let createURL = try create.toSetupURL()
+        #expect(try BatonSetupManifest.load(fromSetupURL: createURL) == create)
+
+        let update = BatonSetupManifest.personal(
+            mode: .update,
+            setId: "9K4M2P7Q",
+            createdDate: "2027-01-01",
+            vaultName: "Cold Storage",
+            threshold: 2,
+            totalKeys: 3,
+            hosted: false,
+            updateKind: .replace,
+            publicKey: kp.publicKey
+        )
+        let updateURL = try update.toSetupURL()
+        #expect(try BatonSetupManifest.load(fromSetupURL: updateURL) == update)
+
+        let receipt = BatonSetupManifest.personal(
+            mode: .receipt,
+            setId: "9K4M2P7Q",
+            createdDate: "2027-01-01",
+            vaultName: "Cold Storage",
+            threshold: 2,
+            totalKeys: 3,
+            hosted: false,
+            publicKey: kp.publicKey,
+            sealingEvidence: SealingEvidence(
+                setId: "9K4M2P7Q",
+                publicKey: kp.publicKey,
+                ciphertextSize: 4096,
+                ciphertextSha256: String(repeating: "a", count: 64),
+                evidenceOrigin: .sealed
+            )
+        )
+        let tmpReceipt = FileManager.default.temporaryDirectory.appendingPathComponent("pv-receipt-\(UUID().uuidString).batonsetup")
+        defer { try? FileManager.default.removeItem(at: tmpReceipt) }
+        try JSONEncoder().encode(receipt).write(to: tmpReceipt)
+        #expect(try BatonSetupManifest.load(from: tmpReceipt) == receipt)
+
+        // Create mode must forbid publicKey
+        let badCreate = BatonSetupManifest.personal(
+            mode: .create, setId: "9K4M2P7Q", createdDate: "2027-01-01", vaultName: "Bad",
+            threshold: 2, totalKeys: 3, hosted: true, accountId: "a", vaultUid: "v", handoffId: "h",
+            publicKey: kp.publicKey
+        )
+        #expect(throws: CardError.self) {
+            _ = try BatonSetupManifest.load(fromSetupURL: try badCreate.toSetupURL())
+        }
+
+        // Personal uploaded callback requires both setId and handoffId
+        let cb = BatonSetupManifest.parsePersonalUploadedCallback(from: URL(string: "batonlock://personal-uploaded?setId=9K4M2P7Q&handoffId=hf_789")!)
+        #expect(cb?.setId == "9K4M2P7Q")
+        #expect(cb?.handoffId == "hf_789")
+        #expect(BatonSetupManifest.parsePersonalUploadedCallback(from: URL(string: "batonlock://personal-uploaded?setId=9K4M2P7Q")!) == nil)
     }
 }

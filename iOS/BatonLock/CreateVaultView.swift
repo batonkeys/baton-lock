@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 struct CreateVaultView: View {
     @ObservedObject var model: CreateVaultModel
+    var onStartPersonal: (() -> Void)? = nil
+    var onLoadPersonalManifest: ((BatonSetupManifest) -> Void)? = nil
     var onSwitchToUnlock: () -> Void
 
     @State private var showSetupImporter = false
@@ -16,6 +18,14 @@ struct CreateVaultView: View {
     @State private var openKeysFallbackNote = false
     @State private var showFullRecipientKey = false
     @State private var showUnlockRuleSheet = false
+    @State private var inheritanceFlowSelected = false
+    @State private var vaultInfoSheet: VaultTypeInfo?
+
+    private enum VaultTypeInfo: String, Identifiable {
+        case inheritance
+        case personal
+        var id: String { rawValue }
+    }
 
     private struct ExportURL: Identifiable {
         let id = UUID()
@@ -85,7 +95,22 @@ struct CreateVaultView: View {
             allowsMultipleSelection: false
         ) { result in
             if case .success(let urls) = result, let url = urls.first {
-                model.importSetupFile(at: url)
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let loaded = try BatonSetupManifest.load(from: url)
+                    if loaded.isPersonal {
+                        if let handler = onLoadPersonalManifest {
+                            handler(loaded)
+                        } else {
+                            model.errorMessage = "Personal Vault setup files must be opened in Personal Vault mode."
+                        }
+                    } else {
+                        model.requestLoadManifest(loaded)
+                    }
+                } catch {
+                    model.errorMessage = error.localizedDescription
+                }
             }
         }
         .fileImporter(
@@ -115,6 +140,10 @@ struct CreateVaultView: View {
         .sheet(isPresented: $showUnlockRuleSheet) {
             unlockRuleSheet
         }
+        .sheet(item: $vaultInfoSheet) { kind in
+            vaultTypeInfoSheet(kind)
+                .presentationDetents([.medium])
+        }
         .onChange(of: model.manifest?.setId) { _, _ in
             showUnlockRuleSheet = false
         }
@@ -136,6 +165,7 @@ struct CreateVaultView: View {
             titleVisibility: .visible
         ) {
             Button("Discard keys & start over", role: .destructive) {
+                inheritanceFlowSelected = false
                 model.discardAndReset()
             }
             Button("Keep going", role: .cancel) {}
@@ -160,42 +190,188 @@ struct CreateVaultView: View {
         }
     }
 
-    // MARK: - Stage 1: Need Setup Manifest
+    // MARK: - Stage 1: Choose Vault Type / Need Setup Manifest
 
     private var needSetupView: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("CREATE VAULT · OFFLINE")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(1.0)
-                    .foregroundStyle(Heirloom.emerald)
-                Text("Start from Baton Keys")
-                    .font(Heirloom.serif(27, weight: .regular))
+            if !inheritanceFlowSelected && onStartPersonal != nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("CREATE A VAULT · OFFLINE")
+                        .font(.system(size: 11, weight: .bold))
+                        .tracking(1.0)
+                        .foregroundStyle(Heirloom.brass)
+                    Text("Choose a vault type")
+                        .font(Heirloom.serif(27, weight: .regular))
+                        .foregroundStyle(Heirloom.ink)
+                }
+
+                vaultTypeCardIOS(
+                    title: "Inheritance Vault",
+                    icon: "person.2.fill",
+                    iconTint: Heirloom.emerald,
+                    iconBg: Heirloom.emeraldSoft,
+                    summary: "Create a vault for Baton Keys digital inheritance. Your encrypted vault is stored redundantly by Baton Keys, and your trustees hold the keys and are notified if you stop checking in.",
+                    infoKind: .inheritance,
+                    buttonTitle: "Start Inheritance Vault",
+                    isPrimary: true
+                ) {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        inheritanceFlowSelected = true
+                    }
+                }
+
+                if let onStartPersonal {
+                    vaultTypeCardIOS(
+                        title: "Personal Vault",
+                        icon: "key.horizontal.fill",
+                        iconTint: Heirloom.brass,
+                        iconBg: Heirloom.brassSoft,
+                        summary: "Create a standalone vault unlocked with your own n-of-m keys, with optional storage and monitoring through a Baton Keys account.",
+                        infoKind: .personal,
+                        buttonTitle: "Create Personal Vault",
+                        isPrimary: false
+                    ) {
+                        onStartPersonal()
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    if onStartPersonal != nil {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                inheritanceFlowSelected = false
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("Change vault type")
+                                    .font(.system(size: 13, weight: .medium))
+                            }
+                            .foregroundStyle(Heirloom.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.bottom, 2)
+                    }
+                    Text("INHERITANCE VAULT · STEP 1")
+                        .font(.system(size: 11, weight: .bold))
+                        .tracking(1.0)
+                        .foregroundStyle(Heirloom.emerald)
+                    Text("Start from Baton Keys")
+                        .font(Heirloom.serif(27, weight: .regular))
+                        .foregroundStyle(Heirloom.ink)
+                    Text("Open Baton Keys on this iPhone and tap “Open Baton Lock” in Vault & Keys—your trustee list loads automatically with no file downloads.")
+                        .font(.system(size: 14.5))
+                        .foregroundStyle(Heirloom.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Using batonkeys.com in Safari?")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(Heirloom.ink)
+                    Text("If you downloaded a .batonsetup file from the website, pick it here to load your trustees offline.")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Heirloom.muted)
+
+                    Button {
+                        showSetupImporter = true
+                    } label: {
+                        Label("Choose .batonsetup file", systemImage: "doc.badge.plus")
+                    }
+                    .buttonStyle(VellumPillButtonStyle(fullWidth: true))
+                }
+                .padding(16)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Heirloom.vellum))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
+            }
+        }
+    }
+
+    private func vaultTypeCardIOS(
+        title: String,
+        icon: String,
+        iconTint: Color,
+        iconBg: Color,
+        summary: String,
+        infoKind: VaultTypeInfo,
+        buttonTitle: String,
+        isPrimary: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(alignment: .center, spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(iconBg)
+                        .frame(width: 32, height: 32)
+                    Image(systemName: icon)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(iconTint)
+                }
+                Text(title)
+                    .font(Heirloom.serif(19, weight: .semibold))
                     .foregroundStyle(Heirloom.ink)
-                Text("Open Baton Keys on this iPhone and tap “Open Baton Lock” in Vault & Keys—your trustee list loads automatically with no file downloads.")
-                    .font(.system(size: 14.5))
-                    .foregroundStyle(Heirloom.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button {
+                    vaultInfoSheet = infoKind
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Heirloom.muted)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("More details about \(title)")
             }
 
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Using batonkeys.com in Safari?")
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(Heirloom.ink)
-                Text("If you downloaded a .batonsetup file from the website, pick it here to load your trustees offline.")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(Heirloom.muted)
+            Text(summary)
+                .font(.system(size: 14))
+                .foregroundStyle(Heirloom.muted)
+                .fixedSize(horizontal: false, vertical: true)
 
-                Button {
-                    showSetupImporter = true
-                } label: {
-                    Label("Choose .batonsetup file", systemImage: "doc.badge.plus")
+            if isPrimary {
+                Button(action: action) {
+                    Text(buttonTitle)
+                }
+                .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
+            } else {
+                Button(action: action) {
+                    Text(buttonTitle)
                 }
                 .buttonStyle(VellumPillButtonStyle(fullWidth: true))
             }
-            .padding(16)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Heirloom.vellum))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Heirloom.vellum))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
+    }
+
+    private func vaultTypeInfoSheet(_ kind: VaultTypeInfo) -> some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(kind == .inheritance ? "Inheritance Vault" : "Personal Vault")
+                    .font(Heirloom.serif(22, weight: .semibold))
+                    .foregroundStyle(Heirloom.ink)
+                Text(
+                    kind == .inheritance
+                        ? "Sets up an encrypted vault tied to your Baton Keys check-in schedule and trustee roster—inner circle and outer circle—stored redundantly across two independent locations. Starts on batonkeys.com."
+                        : "Encrypt files or a private note offline and split the key into any n-of-m rule—no trustees, check-ins, or account required. Keep the encrypted vault file yourself, or host and monitor it on batonkeys.com."
+                )
+                .font(.system(size: 15))
+                .foregroundStyle(Heirloom.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Heirloom.parchment.ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { vaultInfoSheet = nil }
+                }
+            }
         }
     }
 
