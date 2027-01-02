@@ -79,6 +79,18 @@ final class PersonalVaultIOSModel: ObservableObject {
 
     var noteByteCount: Int { noteText.utf8.count }
     var noteExceedsLimit: Bool { noteByteCount > BatonZipLimits.maxPrivateNoteBytes }
+    var hasNoteDraft: Bool { !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    func clearNoteDraft() {
+        noteText = ""
+        noteFilename = "secret-note.txt"
+    }
+
+    func clearSelectedSources() {
+        selectedSourceURLs = []
+        selectedSourceLabel = ""
+        releaseScoped()
+    }
 
     var hasPendingKeys: Bool {
         if case .exportKeys = stage { return true }
@@ -936,6 +948,15 @@ struct PersonalVaultIOSView: View {
             .pickerStyle(.segmented)
 
             if model.inputMode == .privateNote {
+                if !model.selectedSourceURLs.isEmpty {
+                    personalCrossTabWarningIOS(
+                        title: "Selected files won’t be included.",
+                        body: "Vaults hold either a note or files—not both. Sealing here encrypts only your Private Note.",
+                        clearLabel: "Clear files"
+                    ) {
+                        model.clearSelectedSources()
+                    }
+                }
                 Text("For your safety, switching away from Baton Lock clears any unsaved note draft.")
                     .font(.system(size: 12))
                     .foregroundStyle(Heirloom.muted)
@@ -948,6 +969,15 @@ struct PersonalVaultIOSView: View {
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(model.noteExceedsLimit ? Heirloom.crimson : Heirloom.subtle)
             } else {
+                if model.hasNoteDraft {
+                    personalCrossTabWarningIOS(
+                        title: "Private Note won’t be included.",
+                        body: "Vaults hold either files or a note—not both. Sealing here encrypts only your selected files.",
+                        clearLabel: "Clear note"
+                    ) {
+                        model.clearNoteDraft()
+                    }
+                }
                 Button {
                     showFileImporter = true
                 } label: {
@@ -964,6 +994,38 @@ struct PersonalVaultIOSView: View {
             .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
             .disabled(!model.canSeal)
         }
+    }
+
+    private func personalCrossTabWarningIOS(
+        title: String,
+        body: String,
+        clearLabel: String,
+        onClear: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Heirloom.brass)
+                    .padding(.top, 1)
+                Text("\(Text(title).fontWeight(.semibold)) \(body)")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Heirloom.brassInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button(clearLabel, action: onClear)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Heirloom.brassInk)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Heirloom.vellum))
+                .overlay(Capsule().stroke(Heirloom.brassLine, lineWidth: 1))
+                .buttonStyle(.plain)
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Heirloom.brassSoft))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Heirloom.brassLine, lineWidth: 1))
     }
 
     private func exportKeysView(session: PersonalIOSSession) -> some View {

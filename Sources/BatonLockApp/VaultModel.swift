@@ -31,6 +31,28 @@ enum UnlockMethod: String, CaseIterable {
     case secretKey = "Decryption Key"
 }
 
+enum InheritanceInputMode: String, CaseIterable {
+    case files = "Files or Folder"
+    case privateNote = "Private Note"
+}
+
+enum VaultLockInput: Sendable {
+    case files(PreparedSelection)
+    case privateNote(text: String, filename: String)
+
+    var fileCount: Int {
+        switch self {
+        case .files(let sel): return sel.items.count
+        case .privateNote: return 1
+        }
+    }
+
+    var isPrivateNote: Bool {
+        if case .privateNote = self { return true }
+        return false
+    }
+}
+
 struct VaultFileSummary: Sendable {
     let url: URL
     let archiveSize: UInt64
@@ -76,7 +98,7 @@ struct VaultUpdatedResult: Sendable {
 
 enum VaultStage {
     case idle
-    case lockingReady(PreparedSelection)
+    case lockingReady(VaultLockInput)
     case unlockingReady(VaultFileSummary?)
     case working(mode: WorkMode, fraction: Double, currentFile: String, filesDone: Int, totalFiles: Int)
     case vaultCreatedDone(VaultCreatedResult)
@@ -102,6 +124,9 @@ final class VaultModel {
     var setupManifest: BatonSetupManifest?
     var inheritanceFlowSelected: Bool = false
     var standaloneCustomMode: Bool = false
+    var inheritanceInputMode: InheritanceInputMode = .files
+    var inheritanceNoteText: String = ""
+    var inheritanceNoteFilename: String = "secret-note.txt"
     var ownerName: String = NSFullUserName()
     var backupContactName: String = ""
     var customHolders: [KeyHolder] = [
@@ -159,7 +184,28 @@ final class VaultModel {
     }
 
     var currentAppVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.9.0"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.9.1"
+    }
+
+    var inheritanceNoteByteCount: Int {
+        inheritanceNoteText.utf8.count
+    }
+
+    var inheritanceNoteExceedsLimit: Bool {
+        inheritanceNoteByteCount > BatonZipLimits.maxPrivateNoteBytes
+    }
+
+    var hasInheritanceNoteDraft: Bool {
+        !inheritanceNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var canProceedWithInheritanceNote: Bool {
+        hasInheritanceNoteDraft && !inheritanceNoteExceedsLimit
+    }
+
+    func clearInheritanceNoteDraft() {
+        inheritanceNoteText = ""
+        inheritanceNoteFilename = "secret-note.txt"
     }
 
     var availableUpdateVersion: String? {
@@ -256,6 +302,7 @@ final class VaultModel {
         }
         destroyAllEphemeralDirectories()
         clearSecrets()
+        inheritanceInputMode = .files
         errorMessage = nil
         activeProcess = process
         inheritanceFlowSelected = false
@@ -278,6 +325,7 @@ final class VaultModel {
         destroyAllEphemeralDirectories()
         releaseScopedSources()
         clearSecrets()
+        inheritanceInputMode = .files
         distributionBriefingAcknowledged = false
         activeKeyIndex = 0
         sentKeyChecked = false
@@ -295,8 +343,19 @@ final class VaultModel {
     }
 
     func changeFolder() {
+        let preferredMode: InheritanceInputMode
+        if case .lockingReady(let input) = stage, input.isPrivateNote {
+            preferredMode = .privateNote
+        } else {
+            preferredMode = .files
+        }
+        returnToContentsPicker(mode: preferredMode)
+    }
+
+    func returnToContentsPicker(mode: InheritanceInputMode) {
         releaseScopedSources()
-        clearSecrets()
+        clearUnlockSecrets()
+        inheritanceInputMode = mode
         errorMessage = nil
         stage = .idle
     }
@@ -316,7 +375,7 @@ final class VaultModel {
         clearSecrets()
     }
 
-    func clearSecrets() {
+    func clearUnlockSecrets() {
         manualSecretKey = ""
         showSecretKey = false
         scannedKeys.removeAll()
@@ -328,6 +387,12 @@ final class VaultModel {
         recoveredSecretKey = nil
         recoveredPublicKey = nil
         showRecoveredSecretKey = false
+    }
+
+    func clearSecrets() {
+        clearUnlockSecrets()
+        inheritanceNoteText = ""
+        inheritanceNoteFilename = "secret-note.txt"
     }
 
     func addCustomHolder(circle: HolderCircle) {
@@ -354,6 +419,8 @@ final class VaultModel {
     }
 
     func enableStandaloneCustomMode() {
+        clearSecrets()
+        inheritanceInputMode = .files
         standaloneCustomMode = true
         setupManifest = nil
         activeProcess = .lock
@@ -586,6 +653,8 @@ final class VaultModel {
                     return
                 }
                 destroyAllEphemeralDirectories()
+                clearSecrets()
+                inheritanceInputMode = .files
                 setupManifest = manifest
                 inheritanceFlowSelected = true
                 standaloneCustomMode = false
@@ -625,6 +694,8 @@ final class VaultModel {
                     personal.loadPersonalManifest(manifest)
                     return
                 }
+                clearSecrets()
+                inheritanceInputMode = .files
                 setupManifest = manifest
                 inheritanceFlowSelected = true
                 standaloneCustomMode = false
@@ -763,6 +834,8 @@ final class VaultModel {
                     personal.loadPersonalManifest(loaded)
                     return
                 }
+                clearSecrets()
+                inheritanceInputMode = .files
                 setupManifest = loaded
                 inheritanceFlowSelected = true
                 standaloneCustomMode = false
@@ -835,14 +908,45 @@ final class VaultModel {
     private func prepareForLock(urls: [URL]) {
         destroyAllEphemeralDirectories()
         errorMessage = nil
-        clearSecrets()
+        clearUnlockSecrets()
         do {
             let selection = try ZipArchiveWriter.prepare(urls: urls)
-            stage = .lockingReady(selection)
+            stage = .lockingReady(.files(selection))
         } catch {
             errorMessage = error.localizedDescription
             stage = .idle
         }
+    }
+
+    func prepareNoteForLock() {
+        guard canProceedWithInheritanceNote else { return }
+        if isWorking || hasUndistributedKeys {
+            errorMessage = isWorking
+                ? "Please wait for the current vault operation to finish first."
+                : "You still have undistributed Key PDFs open. Finish sharing or destroy them before starting a new vault."
+            return
+        }
+        destroyAllEphemeralDirectories()
+        releaseScopedSources()
+        clearUnlockSecrets()
+        errorMessage = nil
+        let cleanName = ZipArchiveWriter.sanitizeNoteFilename(inheritanceNoteFilename)
+        stage = .lockingReady(.privateNote(text: inheritanceNoteText, filename: cleanName))
+    }
+
+    func startUpdatingVaultWithCurrentNote() {
+        guard canProceedWithInheritanceNote,
+              let manifest = setupManifest,
+              manifest.mode == .update,
+              let publicKey = manifest.publicKey,
+              AgeCrypto.isValidPublicKey(publicKey) else { return }
+        let cleanName = ZipArchiveWriter.sanitizeNoteFilename(inheritanceNoteFilename)
+        startUpdatingVault(
+            input: .privateNote(text: inheritanceNoteText, filename: cleanName),
+            setId: manifest.setId,
+            publicKey: publicKey,
+            returnStageOnCancel: .idle
+        )
     }
 
     private func inspectForUnlock(url: URL, initialKeyFiles: [URL]) {
@@ -931,18 +1035,30 @@ final class VaultModel {
 
     // MARK: - Seal Vault (.zip.age) + Make DMS3 Keys (or Update Vault with saved publicKey)
 
+    private func suggestedArchiveName(for input: VaultLockInput) -> String {
+        switch input {
+        case .files(let selection):
+            return selection.suggestedArchiveName
+        case .privateNote:
+            if let manifest = setupManifest {
+                return "\(manifest.createdDate)-batonkeys-vault-\(manifest.setId).zip.age"
+            }
+            return "batonkeys-note-\(Self.todayISO()).zip.age"
+        }
+    }
+
     func startCreatingVaultAndKeys() {
-        guard case .lockingReady(let selection) = stage, canCreateVaultAndKeys else { return }
+        guard case .lockingReady(let input) = stage, canCreateVaultAndKeys else { return }
 
         if let manifest = setupManifest, manifest.mode == .update, let publicKey = manifest.publicKey {
-            startUpdatingVault(selection: selection, setId: manifest.setId, publicKey: publicKey)
+            startUpdatingVault(input: input, setId: manifest.setId, publicKey: publicKey, returnStageOnCancel: .lockingReady(input))
             return
         }
 
         let panel = NSSavePanel()
         panel.title = "Save Encrypted Vault (.zip.age)"
         panel.prompt = "Seal & Make Keys"
-        panel.nameFieldStringValue = selection.suggestedArchiveName
+        panel.nameFieldStringValue = suggestedArchiveName(for: input)
         panel.allowedContentTypes = [.data]
         panel.canCreateDirectories = true
 
@@ -954,6 +1070,7 @@ final class VaultModel {
         let backupRaw = (setupManifest?.backupContactName ?? backupContactName).trimmingCharacters(in: .whitespacesAndNewlines)
         let backup: String? = backupRaw.isEmpty ? nil : backupRaw
         let holders = activeHolders
+        let totalFiles = input.fileCount
 
         let ephemeralDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("BatonKeys-\(UUID().uuidString)", isDirectory: true)
@@ -964,9 +1081,9 @@ final class VaultModel {
         stage = .working(
             mode: .creatingVault,
             fraction: 0,
-            currentFile: "Packing folder into standard .zip…",
+            currentFile: input.isPrivateNote ? "Encrypting Private Note in memory…" : "Packing folder into standard .zip…",
             filesDone: 0,
-            totalFiles: selection.items.count
+            totalFiles: totalFiles
         )
 
         let model = self
@@ -988,40 +1105,12 @@ final class VaultModel {
             do {
                 try fm.createDirectory(at: ephemeralDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
 
-                // 1. Generate fresh X25519 keypair in memory (private key never displayed or copied).
+                // 1. Generate fresh X25519/ML-KEM keypair in memory (private key never displayed or copied).
                 let kp = try AgeCrypto.generateKeypair()
                 var secretBytes = kp.secretBytes
                 defer { ShamirSecretSharing.zeroize(&secretBytes) }
 
-                // 2. Pack folder into standard plain .zip in sandbox temp dir.
-                let plainResult = try ZipArchiveWriter.writePlain(
-                    selection: selection,
-                    to: tempZipURL,
-                    onProgress: { progress in
-                        let now = DispatchTime.now().uptimeNanoseconds
-                        let isFinal = progress.filesCompleted == progress.totalFiles
-                        let shouldEmit = lastUI.withLock { prev -> Bool in
-                            if isFinal || now &- prev >= 50_000_000 {
-                                prev = now
-                                return true
-                            }
-                            return false
-                        }
-                        if shouldEmit {
-                            Task { @MainActor in
-                                model.stage = .working(
-                                    mode: .creatingVault,
-                                    fraction: progress.fraction * 0.55,
-                                    currentFile: progress.currentFile,
-                                    filesDone: progress.filesCompleted,
-                                    totalFiles: progress.totalFiles
-                                )
-                            }
-                        }
-                    }
-                )
-
-                // 3. Stream-encrypt temp .zip -> staged .zip.age inside sandbox temporaryDirectory
+                // 2–3. Pack & encrypt -> staged .zip.age inside sandbox temporaryDirectory
                 // (never write sibling files next to NSSavePanel's archiveURL in App Sandbox;
                 // publish to archiveURL ONLY after self-test and all Key PDFs succeed!).
                 let stagedArchiveURL = fm.temporaryDirectory
@@ -1030,56 +1119,107 @@ final class VaultModel {
                     try? fm.removeItem(at: stagedArchiveURL)
                 }
 
-                await MainActor.run {
-                    model.stage = .working(
-                        mode: .creatingVault,
-                        fraction: 0.60,
-                        currentFile: "Encrypting vault…",
-                        filesDone: selection.items.count,
-                        totalFiles: selection.items.count
+                let sealedBytes: UInt64
+                let sealedFileCount: Int
+
+                switch input {
+                case .privateNote(let noteText, let noteFilename):
+                    // Zero-disk plaintext path: UTF-8 -> in-memory ZIP -> in-memory age encrypt -> write ciphertext only.
+                    var noteData = Data(noteText.utf8)
+                    defer { AgeCrypto.zeroizeData(&noteData) }
+                    guard !noteData.isEmpty, noteData.count <= BatonZipLimits.maxPrivateNoteBytes else {
+                        throw ZipWriteError.ioError("Private note must be between 1 byte and 256 KiB.")
+                    }
+                    let cleanName = ZipArchiveWriter.sanitizeNoteFilename(noteFilename)
+                    var plainZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: cleanName, data: noteData)])
+                    defer { AgeCrypto.zeroizeData(&plainZip) }
+                    let sealedData = try AgeCrypto.encrypt(plainZip, recipientPublicKey: kp.publicKey)
+                    AgeCrypto.zeroizeData(&plainZip)
+                    AgeCrypto.zeroizeData(&noteData)
+                    try sealedData.write(to: stagedArchiveURL, options: .atomic)
+                    sealedBytes = UInt64(sealedData.count)
+                    sealedFileCount = 1
+
+                case .files(let selection):
+                    let plainResult = try ZipArchiveWriter.writePlain(
+                        selection: selection,
+                        to: tempZipURL,
+                        onProgress: { progress in
+                            let now = DispatchTime.now().uptimeNanoseconds
+                            let isFinal = progress.filesCompleted == progress.totalFiles
+                            let shouldEmit = lastUI.withLock { prev -> Bool in
+                                if isFinal || now &- prev >= 50_000_000 {
+                                    prev = now
+                                    return true
+                                }
+                                return false
+                            }
+                            if shouldEmit {
+                                Task { @MainActor in
+                                    model.stage = .working(
+                                        mode: .creatingVault,
+                                        fraction: progress.fraction * 0.55,
+                                        currentFile: progress.currentFile,
+                                        filesDone: progress.filesCompleted,
+                                        totalFiles: progress.totalFiles
+                                    )
+                                }
+                            }
+                        }
                     )
+
+                    await MainActor.run {
+                        model.stage = .working(
+                            mode: .creatingVault,
+                            fraction: 0.60,
+                            currentFile: "Encrypting vault…",
+                            filesDone: selection.items.count,
+                            totalFiles: selection.items.count
+                        )
+                    }
+
+                    try AgeCrypto.encryptFile(
+                        inputURL: tempZipURL,
+                        outputURL: stagedArchiveURL,
+                        recipientPublicKey: kp.publicKey,
+                        progress: { frac in
+                            guard !Task.isCancelled else { return }
+                            let now = DispatchTime.now().uptimeNanoseconds
+                            let shouldEmit = lastUI.withLock { prev -> Bool in
+                                if frac >= 1.0 || now &- prev >= 50_000_000 {
+                                    prev = now
+                                    return true
+                                }
+                                return false
+                            }
+                            if shouldEmit {
+                                Task { @MainActor in
+                                    guard case .working(mode: .creatingVault, _, _, _, _) = model.stage else { return }
+                                    model.stage = .working(
+                                        mode: .creatingVault,
+                                        fraction: 0.55 + frac * 0.30,
+                                        currentFile: "Encrypting vault…",
+                                        filesDone: selection.items.count,
+                                        totalFiles: selection.items.count
+                                    )
+                                }
+                            }
+                        }
+                    )
+                    let sealedAttrs = try FileManager.default.attributesOfItem(atPath: stagedArchiveURL.path)
+                    sealedBytes = (sealedAttrs[.size] as? NSNumber)?.uint64Value ?? 0
+                    sealedFileCount = plainResult.fileCount
+                    Self.zeroAndUnlink(tempZipURL)
                 }
 
-                try AgeCrypto.encryptFile(
-                    inputURL: tempZipURL,
-                    outputURL: stagedArchiveURL,
-                    recipientPublicKey: kp.publicKey,
-                    progress: { frac in
-                        guard !Task.isCancelled else { return }
-                        let now = DispatchTime.now().uptimeNanoseconds
-                        let shouldEmit = lastUI.withLock { prev -> Bool in
-                            if frac >= 1.0 || now &- prev >= 50_000_000 {
-                                prev = now
-                                return true
-                            }
-                            return false
-                        }
-                        if shouldEmit {
-                            Task { @MainActor in
-                                guard case .working(mode: .creatingVault, _, _, _, _) = model.stage else { return }
-                                model.stage = .working(
-                                    mode: .creatingVault,
-                                    fraction: 0.55 + frac * 0.30,
-                                    currentFile: "Encrypting vault…",
-                                    filesDone: selection.items.count,
-                                    totalFiles: selection.items.count
-                                )
-                            }
-                        }
-                    }
-                )
-                let sealedAttrs = try FileManager.default.attributesOfItem(atPath: stagedArchiveURL.path)
-                let sealedBytes = (sealedAttrs[.size] as? NSNumber)?.uint64Value ?? 0
-                Self.zeroAndUnlink(tempZipURL)
-
-                // 4. Split 32-byte X25519 private key into DMS3 Shamir shares & run full quorum self-test.
+                // 4. Split private key into DMS3 Shamir shares & run full quorum self-test.
                 await MainActor.run {
                     model.stage = .working(
                         mode: .creatingVault,
                         fraction: 0.88,
                         currentFile: "Self-testing recovery key quorums…",
-                        filesDone: selection.items.count,
-                        totalFiles: selection.items.count
+                        filesDone: totalFiles,
+                        totalFiles: totalFiles
                     )
                 }
 
@@ -1098,8 +1238,8 @@ final class VaultModel {
                         mode: .creatingVault,
                         fraction: 0.95,
                         currentFile: "Generating ephemeral recovery key PDFs…",
-                        filesDone: selection.items.count,
-                        totalFiles: selection.items.count
+                        filesDone: totalFiles,
+                        totalFiles: totalFiles
                     )
                 }
 
@@ -1138,7 +1278,7 @@ final class VaultModel {
                 let finalResult = VaultCreatedResult(
                     archiveURL: archiveURL,
                     archiveSize: sealedBytes,
-                    fileCount: plainResult.fileCount,
+                    fileCount: sealedFileCount,
                     setId: keySet.setId,
                     publicKey: kp.publicKey,
                     testedGroups: keySet.testedGroups,
@@ -1152,23 +1292,28 @@ final class VaultModel {
                     model.stage = .vaultCreatedDone(finalResult)
                 }
             } catch is CancellationError {
-                await MainActor.run { model.stage = .lockingReady(selection) }
+                await MainActor.run { model.stage = .lockingReady(input) }
             } catch ZipWriteError.cancelled {
-                await MainActor.run { model.stage = .lockingReady(selection) }
+                await MainActor.run { model.stage = .lockingReady(input) }
             } catch {
                 await MainActor.run {
                     model.errorMessage = error.localizedDescription
-                    model.stage = .lockingReady(selection)
+                    model.stage = .lockingReady(input)
                 }
             }
         }
     }
 
-    private func startUpdatingVault(selection: PreparedSelection, setId: String, publicKey: String) {
+    private func startUpdatingVault(
+        input: VaultLockInput,
+        setId: String,
+        publicKey: String,
+        returnStageOnCancel: VaultStage
+    ) {
         let panel = NSSavePanel()
         panel.title = "Save Updated Vault (.zip.age)"
         panel.prompt = "Seal Updated Vault"
-        panel.nameFieldStringValue = selection.suggestedArchiveName
+        panel.nameFieldStringValue = suggestedArchiveName(for: input)
         panel.allowedContentTypes = [.data]
         panel.canCreateDirectories = true
 
@@ -1176,86 +1321,117 @@ final class VaultModel {
 
         let tempZipURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("baton-update-\(UUID().uuidString).zip")
+        let totalFiles = input.fileCount
 
         errorMessage = nil
         stage = .working(
             mode: .updatingVault,
             fraction: 0,
-            currentFile: "Packing updated folder into .zip…",
+            currentFile: input.isPrivateNote ? "Encrypting updated Private Note in memory…" : "Packing updated folder into .zip…",
             filesDone: 0,
-            totalFiles: selection.items.count
+            totalFiles: totalFiles
         )
 
         let model = self
         let lastUI = OSAllocatedUnfairLock<UInt64>(initialState: 0)
         activeTask = Task.detached(priority: .userInitiated) {
             let scoped = archiveURL.startAccessingSecurityScopedResource()
+            let fm = FileManager.default
+            let stagedArchiveURL = fm.temporaryDirectory
+                .appendingPathComponent(".baton-update-staged-\(UUID().uuidString).zip.age")
             defer {
                 if scoped { archiveURL.stopAccessingSecurityScopedResource() }
                 Self.zeroAndUnlink(tempZipURL)
+                try? fm.removeItem(at: stagedArchiveURL)
             }
             do {
-                let plainResult = try ZipArchiveWriter.writePlain(
-                    selection: selection,
-                    to: tempZipURL,
-                    onProgress: { progress in
-                        let now = DispatchTime.now().uptimeNanoseconds
-                        let isFinal = progress.filesCompleted == progress.totalFiles
-                        let shouldEmit = lastUI.withLock { prev -> Bool in
-                            if isFinal || now &- prev >= 50_000_000 {
-                                prev = now
-                                return true
-                            }
-                            return false
-                        }
-                        if shouldEmit {
-                            Task { @MainActor in
-                                model.stage = .working(
-                                    mode: .updatingVault,
-                                    fraction: progress.fraction * 0.60,
-                                    currentFile: progress.currentFile,
-                                    filesDone: progress.filesCompleted,
-                                    totalFiles: progress.totalFiles
-                                )
-                            }
-                        }
-                    }
-                )
+                let sealedBytes: UInt64
+                let sealedFileCount: Int
 
-                try AgeCrypto.encryptFile(
-                    inputURL: tempZipURL,
-                    outputURL: archiveURL,
-                    recipientPublicKey: publicKey,
-                    progress: { frac in
-                        let now = DispatchTime.now().uptimeNanoseconds
-                        let shouldEmit = lastUI.withLock { prev -> Bool in
-                            if frac >= 1.0 || now &- prev >= 50_000_000 {
-                                prev = now
-                                return true
-                            }
-                            return false
-                        }
-                        if shouldEmit {
-                            Task { @MainActor in
-                                model.stage = .working(
-                                    mode: .updatingVault,
-                                    fraction: 0.60 + frac * 0.40,
-                                    currentFile: "Encrypting updated vault…",
-                                    filesDone: selection.items.count,
-                                    totalFiles: selection.items.count
-                                )
-                            }
-                        }
+                switch input {
+                case .privateNote(let noteText, let noteFilename):
+                    var noteData = Data(noteText.utf8)
+                    defer { AgeCrypto.zeroizeData(&noteData) }
+                    guard !noteData.isEmpty, noteData.count <= BatonZipLimits.maxPrivateNoteBytes else {
+                        throw ZipWriteError.ioError("Private note must be between 1 byte and 256 KiB.")
                     }
-                )
-                let sealedAttrs = try FileManager.default.attributesOfItem(atPath: archiveURL.path)
-                let sealedBytes = (sealedAttrs[.size] as? NSNumber)?.uint64Value ?? 0
+                    let cleanName = ZipArchiveWriter.sanitizeNoteFilename(noteFilename)
+                    var plainZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: cleanName, data: noteData)])
+                    defer { AgeCrypto.zeroizeData(&plainZip) }
+                    let sealedData = try AgeCrypto.encrypt(plainZip, recipientPublicKey: publicKey)
+                    AgeCrypto.zeroizeData(&plainZip)
+                    AgeCrypto.zeroizeData(&noteData)
+                    try sealedData.write(to: stagedArchiveURL, options: .atomic)
+                    sealedBytes = UInt64(sealedData.count)
+                    sealedFileCount = 1
+
+                case .files(let selection):
+                    let plainResult = try ZipArchiveWriter.writePlain(
+                        selection: selection,
+                        to: tempZipURL,
+                        onProgress: { progress in
+                            let now = DispatchTime.now().uptimeNanoseconds
+                            let isFinal = progress.filesCompleted == progress.totalFiles
+                            let shouldEmit = lastUI.withLock { prev -> Bool in
+                                if isFinal || now &- prev >= 50_000_000 {
+                                    prev = now
+                                    return true
+                                }
+                                return false
+                            }
+                            if shouldEmit {
+                                Task { @MainActor in
+                                    model.stage = .working(
+                                        mode: .updatingVault,
+                                        fraction: progress.fraction * 0.60,
+                                        currentFile: progress.currentFile,
+                                        filesDone: progress.filesCompleted,
+                                        totalFiles: progress.totalFiles
+                                    )
+                                }
+                            }
+                        }
+                    )
+
+                    try AgeCrypto.encryptFile(
+                        inputURL: tempZipURL,
+                        outputURL: stagedArchiveURL,
+                        recipientPublicKey: publicKey,
+                        progress: { frac in
+                            let now = DispatchTime.now().uptimeNanoseconds
+                            let shouldEmit = lastUI.withLock { prev -> Bool in
+                                if frac >= 1.0 || now &- prev >= 50_000_000 {
+                                    prev = now
+                                    return true
+                                }
+                                return false
+                            }
+                            if shouldEmit {
+                                Task { @MainActor in
+                                    model.stage = .working(
+                                        mode: .updatingVault,
+                                        fraction: 0.60 + frac * 0.40,
+                                        currentFile: "Encrypting updated vault…",
+                                        filesDone: selection.items.count,
+                                        totalFiles: selection.items.count
+                                    )
+                                }
+                            }
+                        }
+                    )
+                    let sealedAttrs = try FileManager.default.attributesOfItem(atPath: stagedArchiveURL.path)
+                    sealedBytes = (sealedAttrs[.size] as? NSNumber)?.uint64Value ?? 0
+                    sealedFileCount = plainResult.fileCount
+                    Self.zeroAndUnlink(tempZipURL)
+                }
+
+                try AgeCrypto.publishStagedFile(from: stagedArchiveURL, to: archiveURL)
 
                 let result = VaultUpdatedResult(
                     setId: setId,
                     archiveURL: archiveURL,
                     archiveSize: sealedBytes,
-                    fileCount: plainResult.fileCount
+                    fileCount: sealedFileCount
                 )
                 await MainActor.run {
                     model.releaseScopedSources()
@@ -1263,13 +1439,13 @@ final class VaultModel {
                     model.stage = .vaultUpdatedDone(result)
                 }
             } catch is CancellationError {
-                await MainActor.run { model.stage = .lockingReady(selection) }
+                await MainActor.run { model.stage = returnStageOnCancel }
             } catch ZipWriteError.cancelled {
-                await MainActor.run { model.stage = .lockingReady(selection) }
+                await MainActor.run { model.stage = returnStageOnCancel }
             } catch {
                 await MainActor.run {
                     model.errorMessage = error.localizedDescription
-                    model.stage = .lockingReady(selection)
+                    model.stage = returnStageOnCancel
                 }
             }
         }
