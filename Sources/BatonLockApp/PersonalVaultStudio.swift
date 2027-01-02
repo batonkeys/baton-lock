@@ -12,6 +12,13 @@ enum PersonalInputMode: String, CaseIterable {
     case files = "Files or Folder"
 }
 
+enum PersonalRulePreset: String, CaseIterable, Identifiable {
+    case twoOfThree = "2 of 3 keys"
+    case threeOfFive = "3 of 5 keys"
+    case custom = "Custom…"
+    var id: String { rawValue }
+}
+
 struct PersonalKeyFileRecord: Identifiable, Codable, Sendable, Equatable {
     let id: UUID
     let keyIndex: Int
@@ -54,7 +61,9 @@ final class PersonalVaultModel {
     var stage: PersonalStage = .configure
 
     // Creation inputs
+    var configureStep: Int = 1
     var vaultName: String = ""
+    var rulePreset: PersonalRulePreset = .twoOfThree
     var threshold: Int = 2
     var totalKeys: Int = 3
     var keyLabels: [String] = ["", "", ""]
@@ -115,6 +124,28 @@ final class PersonalVaultModel {
         syncKeyLabelsCount()
     }
 
+    func selectRulePreset(_ preset: PersonalRulePreset) {
+        rulePreset = preset
+        switch preset {
+        case .twoOfThree:
+            applyPreset(needed: 2, total: 3)
+        case .threeOfFive:
+            applyPreset(needed: 3, total: 5)
+        case .custom:
+            syncKeyLabelsCount()
+        }
+    }
+
+    private func syncRulePresetFromCounts() {
+        if threshold == 2 && totalKeys == 3 {
+            rulePreset = .twoOfThree
+        } else if threshold == 3 && totalKeys == 5 {
+            rulePreset = .threeOfFive
+        } else {
+            rulePreset = .custom
+        }
+    }
+
     func syncKeyLabelsCount() {
         if totalKeys < 2 { totalKeys = 2 }
         if totalKeys > BatonKeyGenerator.maxPersonalKeys { totalKeys = BatonKeyGenerator.maxPersonalKeys }
@@ -138,7 +169,9 @@ final class PersonalVaultModel {
             return
         }
         resetInputs()
+        configureStep = 1
         vaultName = ""
+        rulePreset = .twoOfThree
         threshold = 2
         totalKeys = 3
         keyLabels = ["", "", ""]
@@ -157,6 +190,7 @@ final class PersonalVaultModel {
             return
         }
         resetInputs()
+        configureStep = 1
         errorMessage = nil
         hostedManifest = manifest
         vaultName = manifest.vaultName ?? ""
@@ -164,6 +198,7 @@ final class PersonalVaultModel {
         totalKeys = manifest.totalKeys ?? 3
         keyLabels = manifest.keyLabels ?? Array(repeating: "", count: totalKeys)
         syncKeyLabelsCount()
+        syncRulePresetFromCounts()
         isActive = true
 
         switch manifest.mode {
@@ -204,6 +239,18 @@ final class PersonalVaultModel {
         return true
     }
 
+    func setSelectedFiles(from urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        retainScoped(urls)
+        do {
+            selectedFiles = try ZipArchiveWriter.prepare(urls: urls)
+            inputMode = .files
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func chooseFilesToSeal() {
         let panel = NSOpenPanel()
         panel.title = "Choose Folder or Files for Personal Vault"
@@ -212,13 +259,7 @@ final class PersonalVaultModel {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         if panel.runModal() == .OK, !panel.urls.isEmpty {
-            retainScoped(panel.urls)
-            do {
-                selectedFiles = try ZipArchiveWriter.prepare(urls: panel.urls)
-                errorMessage = nil
-            } catch {
-                errorMessage = error.localizedDescription
-            }
+            setSelectedFiles(from: panel.urls)
         }
     }
 
@@ -704,6 +745,7 @@ final class PersonalVaultModel {
     // MARK: - Helpers & Protected Session Persistence (0700 / 0600, backup-excluded)
 
     func resetInputs() {
+        configureStep = 1
         noteText = ""
         noteFilename = "secret-note.txt"
         selectedFiles = nil
@@ -914,167 +956,279 @@ struct PersonalVaultStudioView: View {
     }
 
     private var configureView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Button {
-                        model.resetInputs()
-                        model.isActive = false
-                        onClose()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text("Back")
-                                .font(.system(size: 12, weight: .medium))
-                        }
-                        .foregroundStyle(Heirloom.muted)
+        Group {
+            if model.configureStep == 1 {
+                configureStep1View
+            } else {
+                configureStep2View
+            }
+        }
+    }
+
+    private var configureStep1View: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Button {
+                    model.resetInputs()
+                    model.isActive = false
+                    onClose()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text("Back")
+                            .font(.system(size: 12, weight: .medium))
                     }
-                    .buttonStyle(.plain)
-                    .padding(.bottom, 4)
-
-                    Text("PERSONAL VAULT · OFFLINE N-OF-M")
-                        .font(.system(size: 10, weight: .semibold))
-                        .tracking(1.0)
-                        .foregroundStyle(Heirloom.brass)
-                    Text("Create a Personal Vault")
-                        .font(Heirloom.serif(19, weight: .semibold))
-                        .foregroundStyle(Heirloom.ink)
-                }
-
-                Text("Any n of m keys unlock this vault. No check-ins or heir delivery—keep a copy of the encrypted .zip.age file alongside your distributed keys.")
-                    .font(.system(size: 11.5))
                     .foregroundStyle(Heirloom.muted)
-
-                // Vault Name + Quorum
-                HStack(spacing: 10) {
-                    TextField("Vault name (e.g., Bitcoin Cold Storage)", text: $model.vaultName)
-                        .textFieldStyle(.roundedBorder)
-                    Button("2 of 3") { model.applyPreset(needed: 2, total: 3) }
-                        .buttonStyle(VellumPillButtonStyle())
-                    Button("3 of 5") { model.applyPreset(needed: 3, total: 5) }
-                        .buttonStyle(VellumPillButtonStyle())
                 }
+                .buttonStyle(.plain)
+                .padding(.bottom, 4)
 
-                HStack(spacing: 14) {
-                    Stepper("Keys needed (n): \(model.threshold)", value: $model.threshold, in: 2...model.totalKeys)
-                        .font(.system(size: 12, weight: .medium))
-                    Stepper("Total keys (m): \(model.totalKeys)", value: $model.totalKeys, in: 2...BatonKeyGenerator.maxPersonalKeys)
-                        .font(.system(size: 12, weight: .medium))
-                        .onChange(of: model.totalKeys) { _, _ in model.syncKeyLabelsCount() }
-                }
+                Text("PERSONAL VAULT · STEP 1 OF 2")
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(1.0)
+                    .foregroundStyle(Heirloom.brass)
+                Text("Configure your vault & keys")
+                    .font(Heirloom.serif(19, weight: .semibold))
+                    .foregroundStyle(Heirloom.ink)
+            }
 
-                if model.threshold == model.totalKeys {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Heirloom.brass)
-                        Text("All \(model.totalKeys) keys will be required to unlock this vault. Losing even one key permanently locks it.")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(Heirloom.brassInk)
-                    }
-                    .padding(9)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Heirloom.brassSoft))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Heirloom.brassLine, lineWidth: 1))
-                }
+            Text("Any \(model.threshold) of \(model.totalKeys) keys will unlock this vault. No check-ins or trustees—keep a copy of the encrypted .zip.age file alongside your distributed keys.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Heirloom.muted)
+                .fixedSize(horizontal: false, vertical: true)
 
-                // Optional key location labels
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("OPTIONAL KEY LABELS (PRINTED ON PDFS ONLY)")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(Heirloom.subtle)
-                    ForEach(0..<model.totalKeys, id: \.self) { i in
-                        HStack(spacing: 8) {
-                            Text("Key \(i + 1)")
-                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                                .foregroundStyle(Heirloom.muted)
-                                .frame(width: 44, alignment: .leading)
-                            TextField("e.g., Home Safe, Bank Box, Parents’ House", text: Binding(
-                                get: { i < model.keyLabels.count ? model.keyLabels[i] : "" },
-                                set: { val in
-                                    model.syncKeyLabelsCount()
-                                    if i < model.keyLabels.count { model.keyLabels[i] = val }
-                                }
-                            ))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("VAULT NAME")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .tracking(0.8)
+                            .foregroundStyle(Heirloom.subtle)
+                        TextField("e.g., Bitcoin Cold Storage", text: $model.vaultName)
                             .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12))
-                        }
+                            .font(.system(size: 12.5))
                     }
-                }
 
-                // Input mode picker
-                Picker("Contents", selection: $model.inputMode) {
-                    ForEach(PersonalInputMode.allCases, id: \.self) { m in
-                        Text(m.rawValue).tag(m)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                if model.inputMode == .privateNote {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("In-memory Private Note (never written to disk by Baton Lock)")
-                                .font(.system(size: 11.5, weight: .medium))
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 12) {
+                            Text("Unlock rule")
+                                .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(Heirloom.ink)
                             Spacer()
-                            Text("\(model.noteByteCount) / \(BatonZipLimits.maxPrivateNoteBytes) B")
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundStyle(model.noteExceedsLimit ? Heirloom.crimson : Heirloom.subtle)
+                            Picker("Unlock rule", selection: Binding(
+                                get: { model.rulePreset },
+                                set: { model.selectRulePreset($0) }
+                            )) {
+                                ForEach(PersonalRulePreset.allCases) { preset in
+                                    Text(preset.rawValue).tag(preset)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .frame(width: 170)
                         }
-                        HardenedNoteTextView(text: $model.noteText)
-                            .frame(height: 110)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(Heirloom.parchment))
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Heirloom.stoneLine, lineWidth: 1))
-                        HStack(spacing: 8) {
-                            Text("Filename inside vault:")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Heirloom.muted)
-                            TextField("secret-note.txt", text: $model.noteFilename)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 11.5, design: .monospaced))
-                                .frame(width: 180)
+
+                        if model.rulePreset == .custom {
+                            HStack(spacing: 16) {
+                                Stepper("Keys needed (n): \(model.threshold)", value: $model.threshold, in: 2...model.totalKeys)
+                                    .font(.system(size: 12, weight: .medium))
+                                Stepper("Total keys (m): \(model.totalKeys)", value: $model.totalKeys, in: 2...BatonKeyGenerator.maxPersonalKeys)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .onChange(of: model.totalKeys) { _, _ in model.syncKeyLabelsCount() }
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Heirloom.parchment))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
+                        }
+
+                        if model.threshold == model.totalKeys {
+                            HStack(spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Heirloom.brass)
+                                Text("All \(model.totalKeys) keys will be required to unlock this vault. Losing even one key permanently locks it.")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(Heirloom.brassInk)
+                            }
+                            .padding(9)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Heirloom.brassSoft))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Heirloom.brassLine, lineWidth: 1))
                         }
                     }
-                } else {
-                    Button {
-                        model.chooseFilesToSeal()
-                    } label: {
-                        HStack {
-                            if let sel = model.selectedFiles {
-                                Text("\(sel.sourceLabel) · \(sel.items.count) \(sel.items.count == 1 ? "file" : "files")")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(Heirloom.ink)
-                            } else {
-                                Text("Click to choose a folder or files…")
-                                    .font(.system(size: 12))
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("OPTIONAL KEY LABELS (PRINTED ONLY ON EACH KEY’S PDF)")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .tracking(0.8)
+                            .foregroundStyle(Heirloom.subtle)
+                        ForEach(0..<model.totalKeys, id: \.self) { i in
+                            HStack(spacing: 8) {
+                                Text("Key \(i + 1)")
+                                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                                     .foregroundStyle(Heirloom.muted)
+                                    .frame(width: 44, alignment: .leading)
+                                TextField("e.g., Home Safe, Bank Box, Parents’ House", text: Binding(
+                                    get: { i < model.keyLabels.count ? model.keyLabels[i] : "" },
+                                    set: { val in
+                                        model.syncKeyLabelsCount()
+                                        if i < model.keyLabels.count { model.keyLabels[i] = val }
+                                    }
+                                ))
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 12))
                             }
-                            Spacer()
-                            Text(model.selectedFiles == nil ? "Choose…" : "Change…")
-                                .font(.system(size: 12, weight: .semibold))
+                        }
+                    }
+                }
+                .padding(.trailing, 2)
+            }
+            .frame(maxHeight: .infinity)
+
+            Button {
+                model.errorMessage = nil
+                model.configureStep = 2
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Next: Add contents")
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(EmeraldPillButtonStyle())
+        }
+    }
+
+    private var configureStep2View: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                Button {
+                    model.errorMessage = nil
+                    model.configureStep = 1
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text("Back")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(Heirloom.muted)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Text("\(model.effectiveVaultName) · \(model.threshold) of \(model.totalKeys) keys")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Heirloom.muted)
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Heirloom.parchment))
+                    .overlay(Capsule().stroke(Heirloom.stoneLine, lineWidth: 1))
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("PERSONAL VAULT · STEP 2 OF 2")
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(1.0)
+                    .foregroundStyle(Heirloom.brass)
+                Text("Add vault contents")
+                    .font(Heirloom.serif(19, weight: .semibold))
+                    .foregroundStyle(Heirloom.ink)
+            }
+
+            Picker("Contents", selection: $model.inputMode) {
+                ForEach(PersonalInputMode.allCases, id: \.self) { m in
+                    Text(m.rawValue).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if model.inputMode == .privateNote {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("In-memory Private Note (never written to disk by Baton Lock)")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Heirloom.ink)
+                        Spacer()
+                        Text("\(model.noteByteCount) / \(BatonZipLimits.maxPrivateNoteBytes) B")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(model.noteExceedsLimit ? Heirloom.crimson : Heirloom.subtle)
+                    }
+                    HardenedNoteTextView(text: $model.noteText)
+                        .frame(maxWidth: .infinity, minHeight: 185, maxHeight: .infinity)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Heirloom.parchment))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
+                    HStack(spacing: 8) {
+                        Text("Filename inside vault:")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Heirloom.muted)
+                        TextField("secret-note.txt", text: $model.noteFilename)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .frame(width: 190)
+                        Spacer()
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            } else {
+                Button {
+                    model.chooseFilesToSeal()
+                } label: {
+                    VStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(Heirloom.emeraldSoft)
+                                .frame(width: 54, height: 54)
+                            Image(systemName: model.selectedFiles == nil ? "folder.badge.plus" : "checkmark.circle.fill")
+                                .font(.system(size: 22, weight: .medium))
                                 .foregroundStyle(Heirloom.emerald)
                         }
-                        .padding(12)
-                        .frame(maxWidth: .infinity)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Heirloom.parchment))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Heirloom.stoneLine, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
-                        )
-                        .contentShape(Rectangle())
+                        if let sel = model.selectedFiles {
+                            Text(sel.sourceLabel)
+                                .font(Heirloom.serif(18, weight: .semibold))
+                                .foregroundStyle(Heirloom.ink)
+                            Text("\(sel.items.count) \(sel.items.count == 1 ? "file" : "files") selected · Click here or drop more to replace")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Heirloom.muted)
+                        } else {
+                            Text("Drop files or a folder here")
+                                .font(Heirloom.serif(19, weight: .regular))
+                                .foregroundStyle(Heirloom.ink)
+                            HStack(spacing: 4) {
+                                Text("or")
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(Heirloom.muted)
+                                Text("choose files or a folder…")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(Heirloom.emerald)
+                                    .underline()
+                            }
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .padding(20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Heirloom.parchment.opacity(0.65)))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Heirloom.stoneLine, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                    )
+                    .contentShape(Rectangle())
                 }
-
-                Button {
-                    model.startSealingNewVault()
-                } label: {
-                    Label("Encrypt & Make \(model.totalKeys) Keys…", systemImage: "lock.shield.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(EmeraldPillButtonStyle())
-                .disabled(!model.canSealNewVault)
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+
+            Button {
+                model.startSealingNewVault()
+            } label: {
+                Label("Encrypt & Make \(model.totalKeys) Keys…", systemImage: "lock.shield.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(EmeraldPillButtonStyle())
+            .disabled(!model.canSealNewVault)
         }
     }
 

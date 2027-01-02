@@ -639,6 +639,12 @@ final class VaultModel {
             }
         }
 
+        // 1b. Active Personal Vault Step 2 -> attach dropped files/folders
+        if personal.isActive, case .configure = personal.stage, personal.configureStep == 2 {
+            personal.setSelectedFiles(from: fileURLs)
+            return
+        }
+
         // 2. Already in Open Vault -> attach .zip.age or add keys
         if case .unlockingReady(let existingSummary) = stage {
             var currentSummary = existingSummary

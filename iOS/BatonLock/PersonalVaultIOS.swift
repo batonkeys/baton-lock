@@ -9,6 +9,13 @@ enum PersonalIOSInputMode: String, CaseIterable {
     case files = "Files"
 }
 
+enum PersonalIOSRulePreset: String, CaseIterable, Identifiable {
+    case twoOfThree = "2 of 3 keys"
+    case threeOfFive = "3 of 5 keys"
+    case custom = "Custom…"
+    var id: String { rawValue }
+}
+
 struct PersonalIOSKeyRecord: Identifiable, Codable, Equatable {
     let id: UUID
     let keyIndex: Int
@@ -50,7 +57,9 @@ final class PersonalVaultIOSModel: ObservableObject {
     @Published var isActive: Bool = false
     @Published var stage: PersonalIOSStage = .configure
 
+    @Published var configureStep: Int = 1
     @Published var vaultName: String = ""
+    @Published var rulePreset: PersonalIOSRulePreset = .twoOfThree
     @Published var threshold: Int = 2
     @Published var totalKeys: Int = 3
     @Published var keyLabels: [String] = ["", "", ""]
@@ -104,6 +113,28 @@ final class PersonalVaultIOSModel: ObservableObject {
         syncLabels()
     }
 
+    func selectRulePreset(_ preset: PersonalIOSRulePreset) {
+        rulePreset = preset
+        switch preset {
+        case .twoOfThree:
+            applyPreset(needed: 2, total: 3)
+        case .threeOfFive:
+            applyPreset(needed: 3, total: 5)
+        case .custom:
+            syncLabels()
+        }
+    }
+
+    private func syncRulePresetFromCounts() {
+        if threshold == 2 && totalKeys == 3 {
+            rulePreset = .twoOfThree
+        } else if threshold == 3 && totalKeys == 5 {
+            rulePreset = .threeOfFive
+        } else {
+            rulePreset = .custom
+        }
+    }
+
     func wipeDraftOnBackground() {
         if case .configure = stage, !noteText.isEmpty {
             noteText = ""
@@ -124,7 +155,9 @@ final class PersonalVaultIOSModel: ObservableObject {
             return
         }
         resetInputs()
+        configureStep = 1
         vaultName = ""
+        rulePreset = .twoOfThree
         threshold = 2
         totalKeys = 3
         keyLabels = ["", "", ""]
@@ -150,12 +183,14 @@ final class PersonalVaultIOSModel: ObservableObject {
             return
         }
         resetInputs()
+        configureStep = 1
         hostedManifest = manifest
         vaultName = manifest.vaultName ?? ""
         threshold = manifest.threshold ?? 2
         totalKeys = manifest.totalKeys ?? 3
         keyLabels = manifest.keyLabels ?? Array(repeating: "", count: totalKeys)
         syncLabels()
+        syncRulePresetFromCounts()
         stage = .configure
         isActive = true
     }
@@ -705,51 +740,168 @@ struct PersonalVaultIOSView: View {
     }
 
     private var configureView: some View {
+        Group {
+            if model.configureStep == 1 {
+                configureStep1View
+            } else {
+                configureStep2View
+            }
+        }
+    }
+
+    private var configureStep1View: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("PERSONAL VAULT · N-OF-M")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .tracking(1.0)
-                        .foregroundStyle(Heirloom.brass)
-                    Text("Create a Personal Vault")
-                        .font(Heirloom.serif(24, weight: .regular))
-                        .foregroundStyle(Heirloom.ink)
-                }
-                Spacer()
-                Button("Back") {
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
                     model.wipeDraftOnBackground()
                     model.isActive = false
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("Back")
+                            .font(.system(size: 13.5, weight: .medium))
+                    }
+                    .foregroundStyle(Heirloom.muted)
                 }
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(Heirloom.emerald)
+                .buttonStyle(.plain)
+                .padding(.bottom, 2)
+
+                Text("PERSONAL VAULT · STEP 1 OF 2")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundStyle(Heirloom.brass)
+                Text("Configure your vault & keys")
+                    .font(Heirloom.serif(24, weight: .regular))
+                    .foregroundStyle(Heirloom.ink)
             }
 
-            Text("Any n of m keys unlock this vault. No check-ins or heir delivery—keep your own copy of the encrypted .zip.age file.")
+            Text("Any \(model.threshold) of \(model.totalKeys) keys will unlock this vault. No check-ins or trustees—keep a copy of the encrypted .zip.age file alongside your keys.")
                 .font(.system(size: 13))
                 .foregroundStyle(Heirloom.muted)
 
-            TextField("Vault name (e.g., Bitcoin Cold Storage)", text: $model.vaultName)
-                .textFieldStyle(.roundedBorder)
-
-            HStack(spacing: 8) {
-                Button("2 of 3") { model.applyPreset(needed: 2, total: 3) }
-                    .buttonStyle(VellumPillButtonStyle())
-                Button("3 of 5") { model.applyPreset(needed: 3, total: 5) }
-                    .buttonStyle(VellumPillButtonStyle())
+            VStack(alignment: .leading, spacing: 6) {
+                Text("VAULT NAME")
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(Heirloom.subtle)
+                TextField("e.g., Bitcoin Cold Storage", text: $model.vaultName)
+                    .textFieldStyle(.roundedBorder)
             }
 
-            Stepper("Keys needed (n): \(model.threshold)", value: $model.threshold, in: 2...model.totalKeys)
-            Stepper("Total keys (m): \(model.totalKeys)", value: $model.totalKeys, in: 2...BatonKeyGenerator.maxPersonalKeys)
-                .onChange(of: model.totalKeys) { _, _ in model.syncLabels() }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Unlock rule")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Heirloom.ink)
+                    Spacer()
+                    Picker("Unlock rule", selection: Binding(
+                        get: { model.rulePreset },
+                        set: { model.selectRulePreset($0) }
+                    )) {
+                        ForEach(PersonalIOSRulePreset.allCases) { preset in
+                            Text(preset.rawValue).tag(preset)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(Heirloom.emerald)
+                }
 
-            if model.threshold == model.totalKeys {
-                Text("All \(model.totalKeys) keys will be required—losing even one key permanently locks this vault.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Heirloom.brassInk)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Heirloom.brassSoft))
+                if model.rulePreset == .custom {
+                    VStack(spacing: 8) {
+                        Stepper("Keys needed (n): \(model.threshold)", value: $model.threshold, in: 2...model.totalKeys)
+                        Stepper("Total keys (m): \(model.totalKeys)", value: $model.totalKeys, in: 2...BatonKeyGenerator.maxPersonalKeys)
+                            .onChange(of: model.totalKeys) { _, _ in model.syncLabels() }
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Heirloom.vellum))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Heirloom.stoneLine, lineWidth: 1))
+                }
+
+                if model.threshold == model.totalKeys {
+                    Text("All \(model.totalKeys) keys will be required—losing even one key permanently locks this vault.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Heirloom.brassInk)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Heirloom.brassSoft))
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("OPTIONAL KEY LABELS (PRINTED ONLY ON EACH KEY’S PDF)")
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(Heirloom.subtle)
+                ForEach(0..<model.totalKeys, id: \.self) { i in
+                    HStack(spacing: 8) {
+                        Text("Key \(i + 1)")
+                            .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(Heirloom.muted)
+                            .frame(width: 48, alignment: .leading)
+                        TextField("e.g., Home Safe, Bank Box", text: Binding(
+                            get: { i < model.keyLabels.count ? model.keyLabels[i] : "" },
+                            set: { val in
+                                model.syncLabels()
+                                if i < model.keyLabels.count { model.keyLabels[i] = val }
+                            }
+                        ))
+                        .textFieldStyle(.roundedBorder)
+                    }
+                }
+            }
+
+            Button {
+                model.errorMessage = nil
+                model.configureStep = 2
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Next: Add contents")
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+            }
+            .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
+        }
+    }
+
+    private var configureStep2View: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Button {
+                    model.errorMessage = nil
+                    model.configureStep = 1
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("Back")
+                            .font(.system(size: 13.5, weight: .medium))
+                    }
+                    .foregroundStyle(Heirloom.muted)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Text("\(model.effectiveVaultName) · \(model.threshold) of \(model.totalKeys)")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Heirloom.muted)
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Heirloom.vellum))
+                    .overlay(Capsule().stroke(Heirloom.stoneLine, lineWidth: 1))
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("PERSONAL VAULT · STEP 2 OF 2")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundStyle(Heirloom.brass)
+                Text("Add vault contents")
+                    .font(Heirloom.serif(24, weight: .regular))
+                    .foregroundStyle(Heirloom.ink)
             }
 
             Picker("Contents", selection: $model.inputMode) {
@@ -764,7 +916,7 @@ struct PersonalVaultIOSView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(Heirloom.muted)
                 HardenedNoteTextViewIOS(text: $model.noteText)
-                    .frame(height: 130)
+                    .frame(height: 220)
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 12).fill(Heirloom.vellum))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Heirloom.stoneLine, lineWidth: 1))
