@@ -701,11 +701,6 @@ struct PersonalVaultIOSView: View {
                     )
             }
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background {
-                model.wipeDraftOnBackground()
-            }
-        }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item, .folder], allowsMultipleSelection: true) { res in
             if case .success(let urls) = res, !urls.isEmpty {
                 model.setSelectedSources(urls)

@@ -458,7 +458,7 @@ struct ContentView: View {
                 }
                 Spacer()
                 Button("Back") {
-                    model.clearSetupManifest()
+                    model.requestClearSetupManifest()
                 }
                 .buttonStyle(VellumPillButtonStyle())
             }
@@ -1094,7 +1094,7 @@ struct ContentView: View {
                                 .foregroundStyle(Heirloom.emerald)
                             Spacer()
                             Button("Start over") {
-                                model.clearSetupManifest()
+                                model.requestClearSetupManifest()
                             }
                             .font(.system(size: 11.5))
                             .buttonStyle(.plain)

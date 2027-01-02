@@ -1554,7 +1554,7 @@ struct PersonalVaultStudioView: View {
                     if model.hasNoteDraft {
                         personalCrossTabWarning(
                             title: "Private Note won’t be included.",
-                            body: "Vaults hold either files or a note—not both. Sealing here encrypts only your selected files.",
+                            body: "Vaults hold either files or a note—not both. Sealing here encrypts only your selected files and discards the unsaved note.",
                             clearLabel: "Clear note"
                         ) {
                             model.clearNoteDraft()

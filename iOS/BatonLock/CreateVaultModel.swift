@@ -207,6 +207,7 @@ final class CreateVaultModel: ObservableObject {
             sealTask = nil
             isSealing = false
             stage = .readyToSeal
+            errorMessage = "Sealing was cancelled and your unsaved Private Note was cleared when Baton Lock moved to the background."
         }
     }
 

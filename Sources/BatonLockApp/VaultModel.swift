@@ -152,8 +152,10 @@ final class VaultModel {
 
     enum PendingNoteDiscardAction {
         case reset
+        case clearManifest
         case exitStandalone
-        case switchToOpen
+        case enableStandalone
+        case switchProcess(AppProcess)
     }
     var pendingNoteDiscardAction: PendingNoteDiscardAction?
 
@@ -320,8 +322,8 @@ final class VaultModel {
                 : "You still have undistributed Key PDFs open. Finish sharing or destroy them before switching modes."
             return
         }
-        if process == .open && hasInheritanceNoteDraft {
-            pendingNoteDiscardAction = .switchToOpen
+        if hasInheritanceNoteDraft {
+            pendingNoteDiscardAction = .switchProcess(process)
             return
         }
         performSwitchProcess(process)
@@ -347,11 +349,31 @@ final class VaultModel {
             showCancelConfirm = true
             return
         }
+        if isWorking {
+            cancelWork()
+            return
+        }
         if hasInheritanceNoteDraft {
             pendingNoteDiscardAction = .reset
             return
         }
         reset()
+    }
+
+    func requestClearSetupManifest() {
+        if hasUndistributedKeys {
+            showCancelConfirm = true
+            return
+        }
+        if isWorking {
+            cancelWork()
+            return
+        }
+        if hasInheritanceNoteDraft {
+            pendingNoteDiscardAction = .clearManifest
+            return
+        }
+        clearSetupManifest()
     }
 
     func requestExitStandaloneCustomMode() {
@@ -367,9 +389,18 @@ final class VaultModel {
     func confirmPendingNoteDiscard() {
         guard let action = pendingNoteDiscardAction else { return }
         pendingNoteDiscardAction = nil
+        if isWorking {
+            return
+        }
+        if hasUndistributedKeys {
+            showCancelConfirm = true
+            return
+        }
         switch action {
         case .reset:
             reset()
+        case .clearManifest:
+            clearSetupManifest()
         case .exitStandalone:
             clearSecrets()
             inheritanceInputMode = .files
@@ -377,8 +408,10 @@ final class VaultModel {
             if case .lockingReady(let input) = stage, input.isPrivateNote {
                 stage = .idle
             }
-        case .switchToOpen:
-            performSwitchProcess(.open)
+        case .enableStandalone:
+            performEnableStandaloneCustomMode()
+        case .switchProcess(let target):
+            performSwitchProcess(target)
         }
     }
 
@@ -492,8 +525,25 @@ final class VaultModel {
     }
 
     func enableStandaloneCustomMode() {
+        if isWorking || hasUndistributedKeys {
+            errorMessage = isWorking
+                ? "Please wait for the current vault operation to finish first."
+                : "You still have undistributed Key PDFs open. Finish sharing or destroy them before switching modes."
+            return
+        }
+        if hasInheritanceNoteDraft {
+            pendingNoteDiscardAction = .enableStandalone
+            return
+        }
+        performEnableStandaloneCustomMode()
+    }
+
+    private func performEnableStandaloneCustomMode() {
         clearSecrets()
         inheritanceInputMode = .files
+        if case .lockingReady(let input) = stage, input.isPrivateNote {
+            stage = .idle
+        }
         standaloneCustomMode = true
         setupManifest = nil
         activeProcess = .lock
@@ -812,7 +862,6 @@ final class VaultModel {
 
         // 3. Single .zip.age dropped -> Open Vault!
         if ageURLs.count == 1 && otherURLs.isEmpty && setupURLs.isEmpty {
-            activeProcess = .open
             inspectForUnlock(url: ageURLs[0], initialKeyFiles: keyCandidateURLs)
             return
         }
@@ -933,10 +982,10 @@ final class VaultModel {
         if panel.runModal() == .OK, let url = panel.url {
             guard !isWorking && !hasUndistributedKeys else { return }
             retainScopedSources([url])
-            activeProcess = .open
             if case .unlockingReady = stage {
                 do {
                     let s = try Self.inspectVaultFile(at: url)
+                    activeProcess = .open
                     stage = .unlockingReady(s)
                     errorMessage = nil
                 } catch {
@@ -1031,6 +1080,7 @@ final class VaultModel {
             destroyAllEphemeralDirectories()
             errorMessage = nil
             clearSecrets()
+            activeProcess = .open
             unlockMethod = .recoveryKeys
             stage = .unlockingReady(summary)
             if !initialKeyFiles.isEmpty {
@@ -1358,11 +1408,8 @@ final class VaultModel {
                     ))
                 }
 
-                // 6. All recovery PDFs and quorum self-tests succeeded — publish into user-selected archiveURL.
-                try Task.checkCancellation()
-                try AgeCrypto.publishStagedFile(from: stagedArchiveURL, to: archiveURL)
-
-                completed = true
+                // 6. All recovery PDFs and quorum self-tests succeeded — serialize publication and
+                // completion on MainActor against cancelWork()/reset()/cleanupOnQuit().
                 let finalResult = VaultCreatedResult(
                     archiveURL: archiveURL,
                     archiveSize: sealedBytes,
@@ -1373,14 +1420,18 @@ final class VaultModel {
                     ephemeralDir: ephemeralDir,
                     keyFiles: keyFiles
                 )
-                await MainActor.run {
-                    guard model.activeOperationId == opId else { return }
+                let published = try await MainActor.run { () throws -> Bool in
+                    guard model.activeOperationId == opId, !Task.isCancelled else { return false }
+                    try AgeCrypto.publishStagedFile(from: stagedArchiveURL, to: archiveURL)
                     model.activeOperationId = nil
+                    model.pendingNoteDiscardAction = nil
                     model.ephemeralDirs.append(ephemeralDir)
                     model.releaseScopedSources()
                     model.clearSecrets()
                     model.stage = .vaultCreatedDone(finalResult)
+                    return true
                 }
+                completed = published
             } catch is CancellationError {
                 await MainActor.run {
                     guard model.activeOperationId == opId else { return }
@@ -1535,18 +1586,17 @@ final class VaultModel {
                     Self.zeroAndUnlink(tempZipURL)
                 }
 
-                try Task.checkCancellation()
-                try AgeCrypto.publishStagedFile(from: stagedArchiveURL, to: archiveURL)
-
                 let result = VaultUpdatedResult(
                     setId: setId,
                     archiveURL: archiveURL,
                     archiveSize: sealedBytes,
                     fileCount: sealedFileCount
                 )
-                await MainActor.run {
-                    guard model.activeOperationId == opId else { return }
+                try await MainActor.run {
+                    guard model.activeOperationId == opId, !Task.isCancelled else { return }
+                    try AgeCrypto.publishStagedFile(from: stagedArchiveURL, to: archiveURL)
                     model.activeOperationId = nil
+                    model.pendingNoteDiscardAction = nil
                     model.releaseScopedSources()
                     model.clearSecrets()
                     model.stage = .vaultUpdatedDone(result)

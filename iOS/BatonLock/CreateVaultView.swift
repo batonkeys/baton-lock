@@ -108,11 +108,6 @@ struct CreateVaultView: View {
                 )
         }
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background {
-                model.wipeNoteDraftOnBackground()
-            }
-        }
         .fileImporter(
             isPresented: $showSetupImporter,
             allowedContentTypes: [.data, .json, .item],
