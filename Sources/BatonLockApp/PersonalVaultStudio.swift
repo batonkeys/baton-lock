@@ -97,6 +97,26 @@ final class PersonalVaultModel {
 
     var noteByteCount: Int { noteText.utf8.count }
     var noteExceedsLimit: Bool { noteByteCount > BatonZipLimits.maxPrivateNoteBytes }
+    var hasNoteDraft: Bool { !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    func clearNoteDraft() {
+        noteText = ""
+        noteFilename = "secret-note.txt"
+    }
+
+    func clearSelectedFiles() {
+        selectedFiles = nil
+        releaseScoped()
+    }
+
+    var canSealCurrentContent: Bool {
+        switch inputMode {
+        case .privateNote:
+            return hasNoteDraft && !noteExceedsLimit
+        case .files:
+            return selectedFiles != nil
+        }
+    }
 
     var hasPendingKeys: Bool {
         if case .exportKeys = stage { return true }
@@ -1211,6 +1231,15 @@ struct PersonalVaultStudioView: View {
             .pickerStyle(.segmented)
 
             if model.inputMode == .privateNote {
+                if model.selectedFiles != nil {
+                    personalCrossTabWarning(
+                        title: "Selected files won’t be included.",
+                        body: "Vaults hold either a note or files—not both. Sealing here encrypts only your Private Note.",
+                        clearLabel: "Clear files"
+                    ) {
+                        model.clearSelectedFiles()
+                    }
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("In-memory Private Note (never written to disk by Baton Lock)")
@@ -1222,7 +1251,7 @@ struct PersonalVaultStudioView: View {
                             .foregroundStyle(model.noteExceedsLimit ? Heirloom.crimson : Heirloom.subtle)
                     }
                     HardenedNoteTextView(text: $model.noteText)
-                        .frame(maxWidth: .infinity, minHeight: 185, maxHeight: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 165, maxHeight: .infinity)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Heirloom.parchment))
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
                     HStack(spacing: 8) {
@@ -1238,6 +1267,15 @@ struct PersonalVaultStudioView: View {
                 }
                 .frame(maxHeight: .infinity)
             } else {
+                if model.hasNoteDraft {
+                    personalCrossTabWarning(
+                        title: "Private Note won’t be included.",
+                        body: "Vaults hold either files or a note—not both. Sealing here encrypts only your selected files and discards the unsaved note.",
+                        clearLabel: "Clear note"
+                    ) {
+                        model.clearNoteDraft()
+                    }
+                }
                 Button {
                     model.chooseFilesToSeal()
                 } label: {
@@ -1499,11 +1537,29 @@ struct PersonalVaultStudioView: View {
                 .pickerStyle(.segmented)
 
                 if model.inputMode == .privateNote {
+                    if model.selectedFiles != nil {
+                        personalCrossTabWarning(
+                            title: "Selected files won’t be included.",
+                            body: "Vaults hold either a note or files—not both. Sealing here encrypts only your Private Note.",
+                            clearLabel: "Clear files"
+                        ) {
+                            model.clearSelectedFiles()
+                        }
+                    }
                     HardenedNoteTextView(text: $model.noteText)
                         .frame(height: 100)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Heirloom.parchment))
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Heirloom.stoneLine, lineWidth: 1))
                 } else {
+                    if model.hasNoteDraft {
+                        personalCrossTabWarning(
+                            title: "Private Note won’t be included.",
+                            body: "Vaults hold either files or a note—not both. Sealing here encrypts only your selected files and discards the unsaved note.",
+                            clearLabel: "Clear note"
+                        ) {
+                            model.clearNoteDraft()
+                        }
+                    }
                     HStack {
                         Text(model.selectedFiles.map { "\($0.sourceLabel) · \($0.items.count) files" } ?? "No files selected")
                             .font(.system(size: 12))
@@ -1522,9 +1578,41 @@ struct PersonalVaultStudioView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(EmeraldPillButtonStyle())
-                .disabled(model.updateVerifiedPublicKey == nil || !model.updateReplaceConfirmed)
+                .disabled(model.updateVerifiedPublicKey == nil || !model.updateReplaceConfirmed || !model.canSealCurrentContent)
             }
         }
+    }
+
+    private func personalCrossTabWarning(
+        title: String,
+        body: String,
+        clearLabel: String,
+        onClear: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Heirloom.brass)
+                .padding(.top, 1)
+            Text("\(Text(title).fontWeight(.semibold)) \(body)")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Heirloom.brassInk)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            Button(clearLabel, action: onClear)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Heirloom.brassInk)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Heirloom.vellum))
+                .overlay(Capsule().stroke(Heirloom.brassLine, lineWidth: 1))
+                .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Heirloom.brassSoft))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Heirloom.brassLine, lineWidth: 1))
     }
 
     private func updateDoneView(setId: String, vaultName: String, archiveURL: URL, size: UInt64, sha256: String) -> some View {

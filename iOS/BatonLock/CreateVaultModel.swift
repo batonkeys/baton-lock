@@ -13,6 +13,11 @@ enum CreateVaultStage: String, Codable, Equatable {
     case allDone
 }
 
+enum InheritanceIOSInputMode: String, CaseIterable {
+    case files = "Files or Folder"
+    case privateNote = "Private Note"
+}
+
 struct GeneratedTrusteeCard: Identifiable, Codable, Equatable {
     let id: Int
     let holder: KeyHolder
@@ -87,6 +92,9 @@ final class CreateVaultModel: ObservableObject {
     @Published var stage: CreateVaultStage = .needSetup
     @Published var manifest: BatonSetupManifest?
     @Published var pendingReplacementManifest: BatonSetupManifest?
+    @Published var inputMode: InheritanceIOSInputMode = .files
+    @Published var noteText: String = ""
+    @Published var noteFilename: String = "secret-note.txt"
     @Published var selectedSourceURLs: [URL] = []
     @Published var sourceLabel: String = ""
     @Published var sourceFileCount: Int = 0
@@ -155,6 +163,53 @@ final class CreateVaultModel: ObservableObject {
     }
 
     var clearedCardCount: Int { cards.filter(\.cleared).count }
+
+    var noteByteCount: Int { noteText.utf8.count }
+    var noteExceedsLimit: Bool { noteByteCount > BatonZipLimits.maxPrivateNoteBytes }
+    var hasNoteDraft: Bool { !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var hasSelectedFiles: Bool { !selectedSourceURLs.isEmpty }
+
+    var canSeal: Bool {
+        guard manifest != nil, !isSealing, !isPreparingSources else { return false }
+        switch inputMode {
+        case .files:
+            return !selectedSourceURLs.isEmpty
+        case .privateNote:
+            return hasNoteDraft && !noteExceedsLimit
+        }
+    }
+
+    func clearNoteDraft() {
+        noteText = ""
+        noteFilename = "secret-note.txt"
+    }
+
+    func clearSelectedSources() {
+        prepareOpId = nil
+        prepareTask?.cancel()
+        prepareTask = nil
+        isPreparingSources = false
+        releaseSourceAccess()
+        selectedSourceURLs = []
+        sourceLabel = ""
+        sourceFileCount = 0
+        sourceTotalBytes = 0
+    }
+
+    func wipeNoteDraftOnBackground() {
+        if !noteText.isEmpty || noteFilename != "secret-note.txt" {
+            noteText = ""
+            noteFilename = "secret-note.txt"
+        }
+        if stage == .sealing && inputMode == .privateNote {
+            activeOperationId = nil
+            sealTask?.cancel()
+            sealTask = nil
+            isSealing = false
+            stage = .readyToSeal
+            errorMessage = "Sealing was cancelled and your unsaved Private Note was cleared when Baton Lock moved to the background."
+        }
+    }
 
     /// Concise plain-English roster summary for the FROM BATON KEYS bar, e.g.
     /// "2 inner- and 1 outer-circle trustees. 1 backup contact".
@@ -371,13 +426,16 @@ final class CreateVaultModel: ObservableObject {
 
     func startSealing() {
         guard !isPreviewMode else { return }
-        guard let m = manifest, !selectedSourceURLs.isEmpty, !isSealing else { return }
+        guard let m = manifest, canSeal else { return }
+        let chosenMode = inputMode
+        let noteCopy = chosenMode == .privateNote ? noteText : ""
+        let cleanNoteName = ZipArchiveWriter.sanitizeNoteFilename(noteFilename)
         errorMessage = nil
         stagingError = nil
         isSealing = true
         stage = .sealing
         sealProgress = 0.02
-        sealDetail = "Preparing files…"
+        sealDetail = chosenMode == .privateNote ? "Encrypting Private Note in memory…" : "Preparing files…"
 
         // Clean any prior abandoned session directory before starting a fresh seal.
         if let oldDir = sessionDir {
@@ -406,36 +464,6 @@ final class CreateVaultModel: ObservableObject {
                 return
             }
 
-            // Keep the unencrypted temporary ZIP inside a Complete-protected, backup-excluded
-            // scratch folder in temp storage (swept by startup purge) — NEVER inside BatonLockPending.
-            let scratchDir = FileManager.default.temporaryDirectory
-                .appendingPathComponent("baton-create-scratch-\(UUID().uuidString)", isDirectory: true)
-            do {
-                try FileManager.default.createDirectory(
-                    at: scratchDir,
-                    withIntermediateDirectories: true,
-                    attributes: [.protectionKey: FileProtectionType.complete]
-                )
-                var scratchRV = URLResourceValues()
-                scratchRV.isExcludedFromBackup = true
-                var mutScratch = scratchDir
-                try? mutScratch.setResourceValues(scratchRV)
-            } catch {
-                UnlockModel.secureRemoveDirectory(dir)
-                await MainActor.run {
-                    guard model.activeOperationId == opId else { return }
-                    model.isSealing = false
-                    model.stage = .readyToSeal
-                    model.errorMessage = error.localizedDescription
-                }
-                return
-            }
-            let plainZipURL = scratchDir.appendingPathComponent("plain.zip")
-            FileManager.default.createFile(
-                atPath: plainZipURL.path,
-                contents: nil,
-                attributes: [.protectionKey: FileProtectionType.complete, .posixPermissions: 0o600]
-            )
             let archiveName = "\(m.createdDate)-batonkeys-vault-\(m.setId).zip.age"
             let ageURL = dir.appendingPathComponent(archiveName)
             guard ageURL.deletingLastPathComponent().standardizedFileURL == dir.standardizedFileURL else {
@@ -449,27 +477,11 @@ final class CreateVaultModel: ObservableObject {
                 return
             }
 
-            defer {
-                try? UnlockModel.shredAndRemoveFile(at: plainZipURL)
-                UnlockModel.secureRemoveDirectory(scratchDir)
-            }
-
-            var isReadingSources = true
+            var isReadingSources = chosenMode == .files
             do {
                 try Task.checkCancellation()
-                let prepared = try ZipArchiveWriter.prepare(urls: urls, coordinateReads: true)
-                _ = try ZipArchiveWriter.writePlain(selection: prepared, to: plainZipURL, coordinateReads: true) { prog in
-                    let f = prog.fraction
-                    Task { @MainActor in
-                        guard model.activeOperationId == opId else { return }
-                        model.sealProgress = 0.05 + f * 0.40
-                        model.sealDetail = "Packing \(prog.currentFile)…"
-                    }
-                }
-                isReadingSources = false
-                try Task.checkCancellation()
 
-                // Generate ephemeral X25519 keypair (or reuse public key in update mode).
+                // Generate ephemeral keypair (or reuse public key in update mode).
                 var secretBytes: [UInt8] = []
                 defer {
                     if !secretBytes.isEmpty {
@@ -485,20 +497,82 @@ final class CreateVaultModel: ObservableObject {
                     publicKey = kp.publicKey
                 }
 
-                await MainActor.run {
-                    guard model.activeOperationId == opId else { return }
-                    model.sealProgress = 0.48
-                    model.sealDetail = "Encrypting vault offline…"
-                }
-
-                try AgeCrypto.encryptFile(
-                    inputURL: plainZipURL,
-                    outputURL: ageURL,
-                    recipientPublicKey: publicKey
-                ) { frac in
-                    Task { @MainActor in
+                switch chosenMode {
+                case .privateNote:
+                    // Zero-disk plaintext path: UTF-8 -> in-memory ZIP -> in-memory age encrypt -> write ciphertext only.
+                    var noteData = Data(noteCopy.utf8)
+                    defer { AgeCrypto.zeroizeData(&noteData) }
+                    guard !noteData.isEmpty, noteData.count <= BatonZipLimits.maxPrivateNoteBytes else {
+                        throw ZipWriteError.ioError("Private note must be between 1 byte and 256 KiB.")
+                    }
+                    await MainActor.run {
                         guard model.activeOperationId == opId else { return }
-                        model.sealProgress = 0.48 + frac * 0.32
+                        model.sealProgress = 0.45
+                        model.sealDetail = "Encrypting Private Note offline…"
+                    }
+                    var plainZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: cleanNoteName, data: noteData)])
+                    defer { AgeCrypto.zeroizeData(&plainZip) }
+                    let sealed = try AgeCrypto.encrypt(plainZip, recipientPublicKey: publicKey)
+                    AgeCrypto.zeroizeData(&plainZip)
+                    AgeCrypto.zeroizeData(&noteData)
+                    try sealed.write(to: ageURL, options: [.atomic, .completeFileProtection])
+                    await MainActor.run {
+                        guard model.activeOperationId == opId else { return }
+                        model.sealProgress = 0.80
+                    }
+
+                case .files:
+                    // Keep the unencrypted temporary ZIP inside a Complete-protected, backup-excluded
+                    // scratch folder in temp storage (swept by startup purge) — NEVER inside BatonLockPending.
+                    let scratchDir = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("baton-create-scratch-\(UUID().uuidString)", isDirectory: true)
+                    try FileManager.default.createDirectory(
+                        at: scratchDir,
+                        withIntermediateDirectories: true,
+                        attributes: [.protectionKey: FileProtectionType.complete]
+                    )
+                    var scratchRV = URLResourceValues()
+                    scratchRV.isExcludedFromBackup = true
+                    var mutScratch = scratchDir
+                    try? mutScratch.setResourceValues(scratchRV)
+                    let plainZipURL = scratchDir.appendingPathComponent("plain.zip")
+                    FileManager.default.createFile(
+                        atPath: plainZipURL.path,
+                        contents: nil,
+                        attributes: [.protectionKey: FileProtectionType.complete, .posixPermissions: 0o600]
+                    )
+                    defer {
+                        try? UnlockModel.shredAndRemoveFile(at: plainZipURL)
+                        UnlockModel.secureRemoveDirectory(scratchDir)
+                    }
+
+                    let prepared = try ZipArchiveWriter.prepare(urls: urls, coordinateReads: true)
+                    _ = try ZipArchiveWriter.writePlain(selection: prepared, to: plainZipURL, coordinateReads: true) { prog in
+                        let f = prog.fraction
+                        Task { @MainActor in
+                            guard model.activeOperationId == opId else { return }
+                            model.sealProgress = 0.05 + f * 0.40
+                            model.sealDetail = "Packing \(prog.currentFile)…"
+                        }
+                    }
+                    isReadingSources = false
+                    try Task.checkCancellation()
+
+                    await MainActor.run {
+                        guard model.activeOperationId == opId else { return }
+                        model.sealProgress = 0.48
+                        model.sealDetail = "Encrypting vault offline…"
+                    }
+
+                    try AgeCrypto.encryptFile(
+                        inputURL: plainZipURL,
+                        outputURL: ageURL,
+                        recipientPublicKey: publicKey
+                    ) { frac in
+                        Task { @MainActor in
+                            guard model.activeOperationId == opId else { return }
+                            model.sealProgress = 0.48 + frac * 0.32
+                        }
                     }
                 }
                 try Task.checkCancellation()
@@ -626,6 +700,9 @@ final class CreateVaultModel: ObservableObject {
                     model.sessionDir = dir
                     model.isSealing = false
                     model.sealProgress = 1.0
+                    model.noteText = ""
+                    model.noteFilename = "secret-note.txt"
+                    model.clearSelectedSources()
                     model.encryptedArchiveURL = ageURL
                     model.encryptedArchiveSize = encSize
                     model.encryptedArchiveName = archiveName
@@ -813,6 +890,9 @@ final class CreateVaultModel: ObservableObject {
         releaseSourceAccess()
         manifest = nil
         pendingReplacementManifest = nil
+        inputMode = .files
+        noteText = ""
+        noteFilename = "secret-note.txt"
         selectedSourceURLs = []
         sourceLabel = ""
         sourceFileCount = 0

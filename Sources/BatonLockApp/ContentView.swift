@@ -68,6 +68,22 @@ struct ContentView: View {
         } message: {
             Text("This permanently deletes any unsent Key PDFs from Baton Lock and returns to Step 1. Your original folder and batonkeys.com account aren’t affected.")
         }
+        .alert(
+            "Discard unsaved Private Note?",
+            isPresented: Binding(
+                get: { model.pendingNoteDiscardAction != nil },
+                set: { if !$0 { model.cancelPendingNoteDiscard() } }
+            )
+        ) {
+            Button("Keep Editing", role: .cancel) {
+                model.cancelPendingNoteDiscard()
+            }
+            Button("Discard Note", role: .destructive) {
+                model.confirmPendingNoteDiscard()
+            }
+        } message: {
+            Text("Your Private Note is held only in memory and has not been sealed yet. Continuing will permanently erase it.")
+        }
         .animation(.easeInOut(duration: 0.18), value: model.isTargeted)
         .animation(.easeInOut(duration: 0.18), value: model.errorMessage)
         .animation(.easeInOut(duration: 0.18), value: model.availableUpdateVersion)
@@ -308,8 +324,8 @@ struct ContentView: View {
                     switch model.stage {
                     case .idle:
                         idleView
-                    case .lockingReady(let selection):
-                        lockSetupView(selection: selection)
+                    case .lockingReady(let input):
+                        lockSetupView(input: input)
                     case .unlockingReady(let summary):
                         unlockSetupView(summary: summary)
                     case .working(let mode, let fraction, let currentFile, let filesDone, let totalFiles):
@@ -423,14 +439,14 @@ struct ContentView: View {
 
     private func setupLoadedDropView(manifest: BatonSetupManifest) -> some View {
         let isUpdate = manifest.mode == .update
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(isUpdate ? "UPDATE VAULT · NO NEW KEYS NEEDED" : "STEP 2 OF 4 · HERE IN BATON LOCK")
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(1.0)
                         .foregroundStyle(isUpdate ? Heirloom.brass : Heirloom.emerald)
-                    Text(isUpdate ? "Drop your updated vault folder" : "Drop the folder you want to protect")
+                    Text(isUpdate ? "Choose updated vault contents" : "Add what you want to protect")
                         .font(Heirloom.serif(19, weight: .semibold))
                         .foregroundStyle(Heirloom.ink)
                     Text(isUpdate
@@ -442,34 +458,141 @@ struct ContentView: View {
                 }
                 Spacer()
                 Button("Back") {
-                    model.clearSetupManifest()
+                    model.requestClearSetupManifest()
                 }
                 .buttonStyle(VellumPillButtonStyle())
             }
 
             if isUpdate, let pk = manifest.publicKey {
                 updatePublicKeyBox(setId: manifest.setId, publicKey: pk)
-                    .padding(12)
+                    .padding(11)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Heirloom.parchment.opacity(0.85)))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Heirloom.emeraldLine, lineWidth: 1))
             }
 
-            dropZoneBox(
-                icon: model.isTargeted ? "arrow.down.doc.fill" : "folder.badge.plus",
-                title: model.isTargeted ? "Release to seal folder" : (isUpdate ? "Drop your updated folder here" : "Drop your vault folder here"),
-                subtitle: "Everything inside is encrypted locally on this Mac—even filenames are hidden. Click anywhere here to choose files."
-            ) {
-                model.chooseItemsToLock()
+            Picker("Contents", selection: $model.inheritanceInputMode) {
+                ForEach(InheritanceInputMode.allCases, id: \.self) { m in
+                    Text(m.rawValue).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if model.inheritanceInputMode == .files {
+                if model.hasInheritanceNoteDraft {
+                    crossTabWarningBanner(
+                        title: "Private Note won’t be included.",
+                        body: "Vaults hold either files or a note—not both. Sealing files here encrypts only your files and discards the unsaved note.",
+                        clearLabel: "Clear note"
+                    ) {
+                        model.clearInheritanceNoteDraft()
+                    }
+                }
+
+                dropZoneBox(
+                    icon: model.isTargeted ? "arrow.down.doc.fill" : "folder.badge.plus",
+                    title: model.isTargeted ? "Release to seal folder" : (isUpdate ? "Drop your updated folder here" : "Drop your vault folder here"),
+                    subtitle: "Everything inside is encrypted locally on this Mac—even filenames are hidden. Click anywhere here to choose files."
+                ) {
+                    model.chooseItemsToLock()
+                }
+
+                Button {
+                    model.chooseItemsToLock()
+                } label: {
+                    Label("Choose Folder or Files…", systemImage: "folder.badge.plus")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(EmeraldPillButtonStyle())
+            } else {
+                inheritanceNoteEditorView(
+                    primaryLabel: isUpdate ? "Seal Updated Vault (.zip.age)…" : "Review Trustees & Seal →",
+                    primaryIcon: isUpdate ? "lock.fill" : "arrow.right",
+                    isEnabled: isUpdate ? model.canUpdateWithInheritanceNote : model.canProceedWithInheritanceNote
+                ) {
+                    if isUpdate {
+                        model.startUpdatingVaultWithCurrentNote()
+                    } else {
+                        model.prepareNoteForLock()
+                    }
+                }
+            }
+        }
+    }
+
+    private func inheritanceNoteEditorView(
+        primaryLabel: String,
+        primaryIcon: String,
+        isEnabled: Bool,
+        onSubmit: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("In-memory Private Note (never written to disk by Baton Lock)")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Heirloom.ink)
+                Spacer()
+                Text("\(model.inheritanceNoteByteCount) / \(BatonZipLimits.maxPrivateNoteBytes) B")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(model.inheritanceNoteExceedsLimit ? Heirloom.crimson : Heirloom.subtle)
             }
 
-            Button {
-                model.chooseItemsToLock()
-            } label: {
-                Label("Choose Folder or Files…", systemImage: "folder.badge.plus")
+            HardenedNoteTextView(text: $model.inheritanceNoteText)
+                .frame(maxWidth: .infinity, minHeight: 150, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Heirloom.parchment))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
+
+            HStack(spacing: 8) {
+                Text("Filename inside vault:")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Heirloom.muted)
+                TextField("secret-note.txt", text: $model.inheritanceNoteFilename)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .frame(width: 190)
+                Spacer()
+            }
+
+            Button(action: onSubmit) {
+                Label(primaryLabel, systemImage: primaryIcon)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(EmeraldPillButtonStyle())
+            .disabled(!isEnabled)
+            .padding(.top, 2)
         }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func crossTabWarningBanner(
+        title: String,
+        body: String,
+        clearLabel: String,
+        onClear: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Heirloom.brass)
+                .padding(.top, 1)
+            Text("\(Text(title).fontWeight(.semibold)) \(body)")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Heirloom.brassInk)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            Button(clearLabel, action: onClear)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Heirloom.brassInk)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Heirloom.vellum))
+                .overlay(Capsule().stroke(Heirloom.brassLine, lineWidth: 1))
+                .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Heirloom.brassSoft))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Heirloom.brassLine, lineWidth: 1))
     }
 
     private func updatePublicKeyBox(setId: String, publicKey: String) -> some View {
@@ -551,7 +674,7 @@ struct ContentView: View {
                     }
                     Spacer()
                     Button("Exit") {
-                        model.standaloneCustomMode = false
+                        model.requestExitStandaloneCustomMode()
                     }
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(Heirloom.brass)
@@ -562,21 +685,48 @@ struct ContentView: View {
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Heirloom.brassSoft))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Heirloom.brassLine, lineWidth: 1))
 
-                dropZoneBox(
-                    icon: model.isTargeted ? "arrow.down.doc.fill" : "folder.badge.plus",
-                    title: model.isTargeted ? "Release to seal" : "Drop a folder to seal\ninto a standalone vault",
-                    subtitle: "Creates an encrypted .zip.age vault and custom split recovery Key PDFs. Click anywhere here to choose files."
-                ) {
-                    model.chooseItemsToLock()
+                Picker("Contents", selection: $model.inheritanceInputMode) {
+                    ForEach(InheritanceInputMode.allCases, id: \.self) { m in
+                        Text(m.rawValue).tag(m)
+                    }
                 }
+                .pickerStyle(.segmented)
 
-                Button {
-                    model.chooseItemsToLock()
-                } label: {
-                    Label("Choose Folder or Files…", systemImage: "folder.badge.plus")
-                        .frame(maxWidth: .infinity)
+                if model.inheritanceInputMode == .files {
+                    if model.hasInheritanceNoteDraft {
+                        crossTabWarningBanner(
+                            title: "Private Note won’t be included.",
+                            body: "Vaults hold either files or a note—not both. Sealing files here encrypts only your files and discards the unsaved note.",
+                            clearLabel: "Clear note"
+                        ) {
+                            model.clearInheritanceNoteDraft()
+                        }
+                    }
+
+                    dropZoneBox(
+                        icon: model.isTargeted ? "arrow.down.doc.fill" : "folder.badge.plus",
+                        title: model.isTargeted ? "Release to seal" : "Drop a folder to seal\ninto a standalone vault",
+                        subtitle: "Creates an encrypted .zip.age vault and custom split recovery Key PDFs. Click anywhere here to choose files."
+                    ) {
+                        model.chooseItemsToLock()
+                    }
+
+                    Button {
+                        model.chooseItemsToLock()
+                    } label: {
+                        Label("Choose Folder or Files…", systemImage: "folder.badge.plus")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(EmeraldPillButtonStyle())
+                } else {
+                    inheritanceNoteEditorView(
+                        primaryLabel: "Next: Configure Trustees →",
+                        primaryIcon: "arrow.right",
+                        isEnabled: model.canProceedWithInheritanceNote
+                    ) {
+                        model.prepareNoteForLock()
+                    }
                 }
-                .buttonStyle(EmeraldPillButtonStyle())
             } else if !model.inheritanceFlowSelected {
                 vaultTypeChooserView
             } else {
@@ -866,7 +1016,7 @@ struct ContentView: View {
 
     // MARK: - Stage 2: Review & Seal (Guided Baton Keys Flow — or Manual Password via File Menu)
 
-    private func lockSetupView(selection: PreparedSelection) -> some View {
+    private func lockSetupView(input: VaultLockInput) -> some View {
         let isGuided = model.setupManifest != nil && !model.isUpdateMode
         let isUpdate = model.isUpdateMode
 
@@ -877,22 +1027,44 @@ struct ContentView: View {
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(1.0)
                         .foregroundStyle(isGuided ? Heirloom.emerald : Heirloom.brass)
-                    Text(selection.sourceLabel)
-                        .font(Heirloom.serif(19, weight: .semibold))
-                        .foregroundStyle(Heirloom.ink)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text("\(selection.items.count.formatted()) \(selection.items.count == 1 ? "file" : "files") · \(Heirloom.formatBytes(selection.totalBytes)) → \(selection.suggestedArchiveName)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Heirloom.muted)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    switch input {
+                    case .files(let selection):
+                        Text(selection.sourceLabel)
+                            .font(Heirloom.serif(19, weight: .semibold))
+                            .foregroundStyle(Heirloom.ink)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text("\(selection.items.count.formatted()) \(selection.items.count == 1 ? "file" : "files") · \(Heirloom.formatBytes(selection.totalBytes)) → \(selection.suggestedArchiveName)")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Heirloom.muted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    case .privateNote(let text, let filename):
+                        Text("Private Note")
+                            .font(Heirloom.serif(19, weight: .semibold))
+                            .foregroundStyle(Heirloom.ink)
+                        Text("\(filename) · \(Heirloom.formatBytes(UInt64(text.utf8.count))) · In memory (never written to disk)")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Heirloom.muted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
                 Spacer()
-                Button("Change Folder") {
+                Button(input.isPrivateNote ? "Edit Note" : "Change Contents") {
                     model.changeFolder()
                 }
                 .buttonStyle(VellumPillButtonStyle())
+            }
+
+            if case .files = input, model.hasInheritanceNoteDraft {
+                crossTabWarningBanner(
+                    title: "Your Private Note draft won’t be included.",
+                    body: "Vaults hold either files or a note—not both. Sealing here encrypts only the selected files above and discards the unsaved note.",
+                    clearLabel: "Clear note"
+                ) {
+                    model.clearInheritanceNoteDraft()
+                }
             }
 
             makeKeysFormView
@@ -922,7 +1094,7 @@ struct ContentView: View {
                                 .foregroundStyle(Heirloom.emerald)
                             Spacer()
                             Button("Start over") {
-                                model.clearSetupManifest()
+                                model.requestClearSetupManifest()
                             }
                             .font(.system(size: 11.5))
                             .buttonStyle(.plain)
@@ -1056,7 +1228,7 @@ struct ContentView: View {
                 }
 
                 Text(model.isUpdateMode
-                    ? "Update mode: seals your updated folder so your trustees’ existing Key PDFs continue to unlock it—no new keys needed."
+                    ? "Update mode: seals your updated vault so your trustees’ existing Key PDFs continue to unlock it—no new keys needed."
                     : setSpecificRuleText(holders: model.activeHolders))
                     .font(.system(size: 11.5))
                     .foregroundStyle(Heirloom.muted)

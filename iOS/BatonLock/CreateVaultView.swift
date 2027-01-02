@@ -1,9 +1,11 @@
 import BatonCardCore
+import BatonZipCore
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct CreateVaultView: View {
     @ObservedObject var model: CreateVaultModel
+    @Environment(\.scenePhase) private var scenePhase
     var onStartPersonal: (() -> Void)? = nil
     var onLoadPersonalManifest: ((BatonSetupManifest) -> Void)? = nil
     var onSwitchToUnlock: () -> Void
@@ -33,6 +35,7 @@ struct CreateVaultView: View {
     }
 
     var body: some View {
+        ZStack {
         VStack(alignment: .leading, spacing: 16) {
             if let err = model.errorMessage {
                 HStack(alignment: .top, spacing: 10) {
@@ -88,6 +91,22 @@ struct CreateVaultView: View {
                     Spacer()
                 }
             }
+        }
+
+        if scenePhase != .active && model.inputMode == .privateNote && model.stage == .readyToSeal {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Heirloom.parchment)
+                .overlay(
+                    VStack(spacing: 8) {
+                        Image(systemName: "lock.shield.fill")
+                            .font(.system(size: 28))
+                            .foregroundStyle(Heirloom.emerald)
+                        Text("Private Note hidden")
+                            .font(Heirloom.serif(18, weight: .semibold))
+                            .foregroundStyle(Heirloom.ink)
+                    }
+                )
+        }
         }
         .fileImporter(
             isPresented: $showSetupImporter,
@@ -152,12 +171,12 @@ struct CreateVaultView: View {
             isPresented: $showReturnPreviousConfirm,
             titleVisibility: .visible
         ) {
-            Button("Discard & choose files again", role: .destructive) {
+            Button("Discard & choose contents again", role: .destructive) {
                 model.returnToPreviousStep()
             }
             Button("Keep going", role: .cancel) {}
         } message: {
-            Text("This clears the encrypted file and local recovery key PDFs generated in this step so you can choose different files.")
+            Text("This clears the encrypted file and local recovery key PDFs generated in this step so you can choose different contents. Any Private Note already sealed cannot be restored here.")
         }
         .confirmationDialog(
             "Discard keys and start over?",
@@ -381,17 +400,17 @@ struct CreateVaultView: View {
         let isUpdate = model.manifest?.mode == .update
         return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(isUpdate ? "STEP 1 OF 2 · CHOOSE FILES" : "STEP 1 OF 3 · CHOOSE FILES")
+                Text(isUpdate ? "STEP 1 OF 2 · VAULT CONTENTS" : "STEP 1 OF 3 · VAULT CONTENTS")
                     .font(.system(size: 11, weight: .bold))
                     .tracking(1.0)
                     .foregroundStyle(Heirloom.emerald)
-                Text(isUpdate ? "Choose updated files to lock" : "Choose files to lock")
+                Text(isUpdate ? "Choose updated contents" : "Add what you want to protect")
                     .font(Heirloom.serif(27, weight: .regular))
                     .foregroundStyle(Heirloom.ink)
                 Text(
                     isUpdate
-                        ? "Select your updated folder or files. Pick On My iPhone to stay completely local, or iCloud Drive (iOS fetches cloud-only files before Baton Lock encrypts them offline to your existing key)."
-                        : "Select a folder or files from Files. Pick On My iPhone to stay completely local, or iCloud Drive (iOS fetches cloud-only files before Baton Lock encrypts them offline)."
+                        ? "Select your updated files or write an in-memory Private Note. Everything is encrypted offline to your trustees’ existing keys."
+                        : "Select a folder or files from Files, or write a Private Note held strictly in memory—everything is encrypted offline before upload."
                 )
                     .font(.system(size: 14.5))
                     .foregroundStyle(Heirloom.muted)
@@ -462,42 +481,114 @@ struct CreateVaultView: View {
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
             }
 
-            // Folder / file picker card
+            // Contents card (Files or Folder | Private Note)
             VStack(alignment: .leading, spacing: 12) {
-                if model.isPreparingSources {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                            .tint(Heirloom.emerald)
-                        Text("Inspecting selected files…")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Heirloom.muted)
+                Picker("Contents", selection: $model.inputMode) {
+                    ForEach(InheritanceIOSInputMode.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
                     }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Heirloom.parchment))
-                } else if !model.selectedSourceURLs.isEmpty {
-                    HStack(spacing: 12) {
-                        Image(systemName: "folder.fill")
-                            .font(.system(size: 22))
-                            .foregroundStyle(Heirloom.emerald)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(model.sourceLabel)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Heirloom.ink)
-                                .lineLimit(1)
-                            Text("\(model.sourceFileCount) \(model.sourceFileCount == 1 ? "file" : "files") · \(Heirloom.formatBytes(model.sourceTotalBytes))")
-                                .font(.system(size: 12.5))
+                }
+                .pickerStyle(.segmented)
+
+                if model.inputMode == .files {
+                    if model.hasNoteDraft {
+                        inheritanceCrossTabWarningIOS(
+                            title: "Private Note won’t be included.",
+                            body: "Vaults hold either files or a note—not both. Encrypting here includes only your selected files and discards the unsaved note.",
+                            clearLabel: "Clear note"
+                        ) {
+                            model.clearNoteDraft()
+                        }
+                    }
+
+                    if model.isPreparingSources {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                                .tint(Heirloom.emerald)
+                            Text("Inspecting selected files…")
+                                .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(Heirloom.muted)
                         }
-                        Spacer()
-                        Button("Change") {
-                            showFolderImporter = true
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Heirloom.parchment))
+                    } else if !model.selectedSourceURLs.isEmpty {
+                        HStack(spacing: 12) {
+                            Image(systemName: "folder.fill")
+                                .font(.system(size: 22))
+                                .foregroundStyle(Heirloom.emerald)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(model.sourceLabel)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(Heirloom.ink)
+                                    .lineLimit(1)
+                                Text("\(model.sourceFileCount) \(model.sourceFileCount == 1 ? "file" : "files") · \(Heirloom.formatBytes(model.sourceTotalBytes))")
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(Heirloom.muted)
+                            }
+                            Spacer()
+                            Button("Change") {
+                                showFolderImporter = true
+                            }
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(Heirloom.emerald)
                         }
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(Heirloom.emerald)
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Heirloom.parchment))
+
+                        Button {
+                            model.startSealing()
+                        } label: {
+                            Label(isUpdate ? "Encrypt updated vault →" : "Encrypt vault & create keys →", systemImage: "lock.fill")
+                        }
+                        .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
+                        .disabled(!model.canSeal)
+                    } else {
+                        Button {
+                            showFolderImporter = true
+                        } label: {
+                            Label("Choose a folder", systemImage: "folder.badge.plus")
+                        }
+                        .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
+
+                        Button {
+                            showFilesImporter = true
+                        } label: {
+                            Label("Or pick individual files", systemImage: "doc.on.doc")
+                        }
+                        .buttonStyle(VellumPillButtonStyle(fullWidth: true))
                     }
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Heirloom.parchment))
+                } else {
+                    if model.hasSelectedFiles {
+                        inheritanceCrossTabWarningIOS(
+                            title: "Selected files won’t be included.",
+                            body: "Vaults hold either a note or files—not both. Encrypting here includes only your Private Note.",
+                            clearLabel: "Clear files"
+                        ) {
+                            model.clearSelectedSources()
+                        }
+                    }
+
+                    Text("In-memory Private Note (never written to disk). Switching away from Baton Lock clears any unsaved draft.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Heirloom.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HardenedNoteTextViewIOS(text: $model.noteText)
+                        .frame(height: 200)
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Heirloom.parchment))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
+
+                    HStack {
+                        Text("Saved inside vault as secret-note.txt")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Heirloom.muted)
+                        Spacer()
+                        Text("\(model.noteByteCount) / \(BatonZipLimits.maxPrivateNoteBytes) B")
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(model.noteExceedsLimit ? Heirloom.crimson : Heirloom.subtle)
+                    }
 
                     Button {
                         model.startSealing()
@@ -505,21 +596,7 @@ struct CreateVaultView: View {
                         Label(isUpdate ? "Encrypt updated vault →" : "Encrypt vault & create keys →", systemImage: "lock.fill")
                     }
                     .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
-                    .disabled(model.isPreparingSources || model.isSealing)
-                } else {
-                    Button {
-                        showFolderImporter = true
-                    } label: {
-                        Label("Choose a folder", systemImage: "folder.badge.plus")
-                    }
-                    .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
-
-                    Button {
-                        showFilesImporter = true
-                    } label: {
-                        Label("Or pick individual files", systemImage: "doc.on.doc")
-                    }
-                    .buttonStyle(VellumPillButtonStyle(fullWidth: true))
+                    .disabled(!model.canSeal)
                 }
             }
             .padding(16)
@@ -534,6 +611,38 @@ struct CreateVaultView: View {
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.top, 4)
         }
+    }
+
+    private func inheritanceCrossTabWarningIOS(
+        title: String,
+        body: String,
+        clearLabel: String,
+        onClear: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Heirloom.brass)
+                    .padding(.top, 1)
+                Text("\(Text(title).fontWeight(.semibold)) \(body)")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Heirloom.brassInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button(clearLabel, action: onClear)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Heirloom.brassInk)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Heirloom.vellum))
+                .overlay(Capsule().stroke(Heirloom.brassLine, lineWidth: 1))
+                .buttonStyle(.plain)
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Heirloom.brassSoft))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Heirloom.brassLine, lineWidth: 1))
     }
 
     // MARK: - Stage 3: Encrypting Progress

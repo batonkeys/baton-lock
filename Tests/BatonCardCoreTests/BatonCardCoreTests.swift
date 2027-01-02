@@ -644,4 +644,64 @@ struct BatonCardCoreTests {
         #expect(cb?.handoffId == "hf_789")
         #expect(BatonSetupManifest.parsePersonalUploadedCallback(from: URL(string: "batonlock://personal-uploaded?setId=9K4M2P7Q")!) == nil)
     }
+
+    @Test("Inheritance Vault Private Note in-memory create and update round-trip with DMS3 trustee keys")
+    func inheritancePrivateNoteCreateAndUpdateRoundTrip() throws {
+        let kp = try AgeCrypto.generateKeypair()
+        var secretBytes = kp.secretBytes
+        defer { ShamirSecretSharing.zeroize(&secretBytes) }
+
+        let holders = [
+            KeyHolder(id: 1, name: "Alice", circle: .family),
+            KeyHolder(id: 2, name: "Bob", circle: .family),
+            KeyHolder(id: 3, name: "Carol", circle: .friend),
+            KeyHolder(id: 4, name: "Dave", circle: .friend),
+        ]
+
+        // Create: in-memory UTF-8 note -> plain ZIP in RAM -> age PQ encrypt -> DMS3 trustee split
+        let initialNote = "Family recovery instructions:\n1. Password manager master phrase\n2. Bank safe deposit box #42\n"
+        let cleanName = ZipArchiveWriter.sanitizeNoteFilename("family-instructions")
+        #expect(cleanName == "family-instructions.txt")
+        let initialZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: cleanName, data: Data(initialNote.utf8))])
+        let sealedInitial = try AgeCrypto.encrypt(initialZip, recipientPublicKey: kp.publicKey)
+
+        let keySet = try BatonKeyGenerator.generateKeySet(
+            secretBytes: secretBytes,
+            publicKey: kp.publicKey,
+            setId: "9H7N2T4E",
+            createdDate: "2027-01-02",
+            holders: holders
+        )
+        #expect(keySet.keys.count == 4)
+
+        // Unlock with 1 inner-circle + 2 outer-circle trustees (Alice + Carol + Dave)
+        let combined = try BatonCardPayload.combineCards([
+            keySet.keys[0].payload,
+            keySet.keys[2].payload,
+            keySet.keys[3].payload,
+        ])
+        let recoveredSecret = try #require(combined.secretBytes)
+        let decryptedInitialZip = try AgeCrypto.decrypt(sealedInitial, secretBytes: recoveredSecret)
+        let maybeInitial = try ZipArchiveReader.extractSingleTextNoteInMemory(from: decryptedInitialZip)
+        let extractedInitial = try #require(maybeInitial)
+        #expect(extractedInitial.filename == "family-instructions.txt")
+        #expect(extractedInitial.text == initialNote)
+
+        // Update: encrypt a new in-memory Private Note to the saved publicKey (reusing existing trustee keys)
+        let updatedNote = "Updated family recovery instructions — 2027 edition."
+        let updatedZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: "secret-note.txt", data: Data(updatedNote.utf8))])
+        let sealedUpdated = try AgeCrypto.encrypt(updatedZip, recipientPublicKey: kp.publicKey)
+
+        // Unlock updated vault with 2 inner-circle trustees (Alice + Bob)
+        let combinedInner = try BatonCardPayload.combineCards([
+            keySet.keys[0].payload,
+            keySet.keys[1].payload,
+        ])
+        let recoveredInner = try #require(combinedInner.secretBytes)
+        let decryptedUpdatedZip = try AgeCrypto.decrypt(sealedUpdated, secretBytes: recoveredInner)
+        let maybeUpdated = try ZipArchiveReader.extractSingleTextNoteInMemory(from: decryptedUpdatedZip)
+        let extractedUpdated = try #require(maybeUpdated)
+        #expect(extractedUpdated.filename == "secret-note.txt")
+        #expect(extractedUpdated.text == updatedNote)
+    }
 }

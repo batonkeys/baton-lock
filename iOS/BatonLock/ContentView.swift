@@ -142,6 +142,12 @@ struct ContentView: View {
                 unlockModel.selectArchive(at: url)
             }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                createModel.wipeNoteDraftOnBackground()
+                personalModel.wipeDraftOnBackground()
+            }
+        }
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
             Task {
