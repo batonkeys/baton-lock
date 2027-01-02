@@ -243,6 +243,7 @@ final class VaultModel {
 
     private var activeTask: Task<Void, Never>?
     private var activeOperationId: UUID?
+    private var isPublishing: Bool = false
     private var scopedSourceURLs: [URL] = []
     private var ephemeralDirs: [URL] = []
 
@@ -421,6 +422,7 @@ final class VaultModel {
 
     func reset() {
         activeOperationId = nil
+        isPublishing = false
         activeTask?.cancel()
         activeTask = nil
         destroyAllEphemeralDirectories()
@@ -463,6 +465,7 @@ final class VaultModel {
     }
 
     func cancelWork() {
+        guard isWorking, !isPublishing else { return }
         activeOperationId = nil
         activeTask?.cancel()
         activeTask = nil
@@ -473,6 +476,7 @@ final class VaultModel {
 
     func cleanupOnQuit() {
         activeOperationId = nil
+        isPublishing = false
         activeTask?.cancel()
         activeTask = nil
         destroyAllEphemeralDirectories()
@@ -1408,8 +1412,8 @@ final class VaultModel {
                     ))
                 }
 
-                // 6. All recovery PDFs and quorum self-tests succeeded — serialize publication and
-                // completion on MainActor against cancelWork()/reset()/cleanupOnQuit().
+                // 6. All recovery PDFs and quorum self-tests succeeded — claim exclusive publish
+                // ownership on MainActor, then copy off the main thread so large vaults never freeze UI.
                 let finalResult = VaultCreatedResult(
                     archiveURL: archiveURL,
                     archiveSize: sealedBytes,
@@ -1420,33 +1424,41 @@ final class VaultModel {
                     ephemeralDir: ephemeralDir,
                     keyFiles: keyFiles
                 )
-                let published = try await MainActor.run { () throws -> Bool in
+                let canPublish = await MainActor.run { () -> Bool in
                     guard model.activeOperationId == opId, !Task.isCancelled else { return false }
-                    try AgeCrypto.publishStagedFile(from: stagedArchiveURL, to: archiveURL)
+                    model.isPublishing = true
+                    return true
+                }
+                guard canPublish else { return }
+                try AgeCrypto.publishStagedFile(from: stagedArchiveURL, to: archiveURL)
+                completed = true
+                await MainActor.run {
+                    model.isPublishing = false
                     model.activeOperationId = nil
                     model.pendingNoteDiscardAction = nil
                     model.ephemeralDirs.append(ephemeralDir)
                     model.releaseScopedSources()
                     model.clearSecrets()
                     model.stage = .vaultCreatedDone(finalResult)
-                    return true
                 }
-                completed = published
             } catch is CancellationError {
                 await MainActor.run {
                     guard model.activeOperationId == opId else { return }
+                    model.isPublishing = false
                     model.activeOperationId = nil
                     model.stage = .lockingReady(input)
                 }
             } catch ZipWriteError.cancelled {
                 await MainActor.run {
                     guard model.activeOperationId == opId else { return }
+                    model.isPublishing = false
                     model.activeOperationId = nil
                     model.stage = .lockingReady(input)
                 }
             } catch {
                 await MainActor.run {
                     guard model.activeOperationId == opId else { return }
+                    model.isPublishing = false
                     model.activeOperationId = nil
                     model.errorMessage = error.localizedDescription
                     model.stage = .lockingReady(input)
@@ -1592,9 +1604,15 @@ final class VaultModel {
                     archiveSize: sealedBytes,
                     fileCount: sealedFileCount
                 )
-                try await MainActor.run {
-                    guard model.activeOperationId == opId, !Task.isCancelled else { return }
-                    try AgeCrypto.publishStagedFile(from: stagedArchiveURL, to: archiveURL)
+                let canPublish = await MainActor.run { () -> Bool in
+                    guard model.activeOperationId == opId, !Task.isCancelled else { return false }
+                    model.isPublishing = true
+                    return true
+                }
+                guard canPublish else { return }
+                try AgeCrypto.publishStagedFile(from: stagedArchiveURL, to: archiveURL)
+                await MainActor.run {
+                    model.isPublishing = false
                     model.activeOperationId = nil
                     model.pendingNoteDiscardAction = nil
                     model.releaseScopedSources()
@@ -1604,18 +1622,21 @@ final class VaultModel {
             } catch is CancellationError {
                 await MainActor.run {
                     guard model.activeOperationId == opId else { return }
+                    model.isPublishing = false
                     model.activeOperationId = nil
                     model.stage = returnStageOnCancel
                 }
             } catch ZipWriteError.cancelled {
                 await MainActor.run {
                     guard model.activeOperationId == opId else { return }
+                    model.isPublishing = false
                     model.activeOperationId = nil
                     model.stage = returnStageOnCancel
                 }
             } catch {
                 await MainActor.run {
                     guard model.activeOperationId == opId else { return }
+                    model.isPublishing = false
                     model.activeOperationId = nil
                     model.errorMessage = error.localizedDescription
                     model.stage = returnStageOnCancel
