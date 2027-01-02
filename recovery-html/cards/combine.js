@@ -347,7 +347,7 @@ $('c-copy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(state.secretKey);
     status.className = 'status ok';
-    status.textContent = 'Copied. Paste it into Baton Lock, Baton Recover, or a temporary key file for age -d.';
+    status.textContent = 'Copied. Paste it into Baton Lock or a temporary key file for age -d.';
   } catch {
     document.getSelection?.()?.selectAllChildren($('c-secret-key'));
     status.className = 'status';
