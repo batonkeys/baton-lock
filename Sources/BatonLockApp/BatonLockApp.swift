@@ -24,8 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard hasUndistributedKeys?() == true else { return .terminateNow }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "You still have unsent Key PDFs"
-        alert.informativeText = "Quitting Baton Lock permanently deletes any unsent Key PDFs. Keep Baton Lock open until every trustee has their key."
+        alert.messageText = "Some keys aren’t sent yet"
+        alert.informativeText = "If you quit now, the unsent Key PDFs are deleted for good. Keep Baton Lock open until every trustee has their key."
         alert.addButton(withTitle: "Keep Baton Lock Open")
         alert.addButton(withTitle: "Quit & Delete Unsent Keys")
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
@@ -92,22 +92,22 @@ struct BatonLockApp: App {
                 }
                 .keyboardShortcut("o", modifiers: .command)
 
-                Button("Open Encrypted Vault (.zip.age) to Unlock…") {
+                Button("Open Locked Vault…") {
                     model.chooseArchiveToUnlock()
                 }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
 
-                Button("Add Recovery Key PDFs…") {
+                Button("Add Key PDFs…") {
                     model.chooseKeyFiles()
                 }
                 .keyboardShortcut("k", modifiers: .command)
 
-                Button("Load .batonsetup File…") {
+                Button("Open Setup File…") {
                     model.chooseSetupManifest()
                 }
                 .keyboardShortcut("i", modifiers: .command)
 
-                Button("Standalone Custom Key Set (Advanced)") {
+                Button("Custom Vault (Advanced)") {
                     model.enableStandaloneCustomMode()
                 }
 

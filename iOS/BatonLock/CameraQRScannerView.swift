@@ -43,7 +43,7 @@ struct CameraQRScannerSheet: View {
                 permissionFallback(
                     icon: "camera.fill",
                     title: "Camera access needed",
-                    body: "Allow camera access in Settings to scan Key QR codes offline, or import a Key PDF or photo instead.",
+                    body: "To scan a key, allow the camera in Settings. Or choose a Key PDF or a photo instead.",
                     showSettings: true
                 )
 
@@ -51,7 +51,7 @@ struct CameraQRScannerSheet: View {
                 permissionFallback(
                     icon: "camera.metering.unknown",
                     title: "Camera unavailable",
-                    body: "This device doesn’t have an active camera. You can still import Key PDFs, choose photos, or type a backup code.",
+                    body: "Baton Lock can’t use a camera here. Choose a Key PDF or a photo, or type the key.",
                     showSettings: false
                 )
             }
@@ -88,7 +88,7 @@ struct CameraQRScannerSheet: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white)
                     } else {
-                        Text("Point at a Key QR")
+                        Text("Point at the code on a key")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white)
                     }
@@ -147,7 +147,7 @@ struct CameraQRScannerSheet: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
 
-                Text("Hold each recovery key card in the frame. Scanning stays 100% offline.")
+                Text("Hold one key at a time in the frame. Nothing is sent anywhere.")
                     .font(.system(size: 13))
                     .foregroundStyle(.white.opacity(0.78))
                     .multilineTextAlignment(.center)
@@ -220,7 +220,7 @@ struct CameraQRScannerSheet: View {
             isDismissing = true
             dismiss()
         case .duplicate:
-            toast = (false, "Already scanned — point at a different trustee’s key.")
+            toast = (false, "You already scanned this key. Now scan another one.")
         case .error(let msg):
             toast = (true, msg)
         }

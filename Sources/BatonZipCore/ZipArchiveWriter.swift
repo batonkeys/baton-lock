@@ -18,13 +18,13 @@ public enum ZipWriteError: Error, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .noFiles:
-            return "No files were found in the selection."
+            return "There are no files in what you chose."
         case .tooManyEntries(let n):
-            return "This selection has \(n.formatted()) files—more than Baton Keys' 65,534-file limit."
+            return "You chose \(n.formatted()) files. A vault can hold up to 65,534."
         case .archiveTooLarge:
-            return "The archive exceeds Baton Keys' 4 GB limit. Remove some large files and try again."
+            return "That’s too much for one vault. It can hold up to 4 GB. Take out some large files and try again."
         case .cancelled:
-            return "Archive creation was cancelled."
+            return "Cancelled."
         case .ioError(let msg):
             return msg
         }
@@ -106,7 +106,7 @@ public enum ZipArchiveWriter {
         switch result {
         case .success(let value): return value
         case .failure(let error): throw error
-        case .none: throw ZipWriteError.ioError("Could not coordinate read access.")
+        case .none: throw ZipWriteError.ioError("Baton Lock couldn’t read those files. Choose them again.")
         }
     }
 
@@ -166,7 +166,7 @@ public enum ZipArchiveWriter {
                         return false
                     }
                 ) else {
-                    throw ZipWriteError.ioError("Could not read folder \(rootName).")
+                    throw ZipWriteError.ioError("Baton Lock couldn’t read the folder “\(rootName)”. Choose it again.")
                 }
 
                 for case let child as URL in enumerator {
@@ -253,7 +253,7 @@ public enum ZipArchiveWriter {
 
         let fm = FileManager.default
         guard fm.createFile(atPath: destinationURL.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-            throw ZipWriteError.ioError("Could not create output file at \(destinationURL.path).")
+            throw ZipWriteError.ioError("Baton Lock couldn’t save to \(destinationURL.path). Choose another folder.")
         }
 
         let out = try FileHandle(forWritingTo: destinationURL)
@@ -482,7 +482,7 @@ public enum ZipArchiveWriter {
 
         let fm = FileManager.default
         guard fm.createFile(atPath: destinationURL.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-            throw ZipWriteError.ioError("Could not create temporary zip at \(destinationURL.path).")
+            throw ZipWriteError.ioError("Baton Lock couldn’t save a temporary file. Check that there’s enough free space.")
         }
 
         let out = try FileHandle(forWritingTo: destinationURL)

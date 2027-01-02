@@ -162,8 +162,8 @@ final class PersonalVaultIOSModel: ObservableObject {
     func startStandalone() {
         if isSealing || hasPendingKeys {
             errorMessage = isSealing
-                ? "Wait for the current Personal Vault to finish sealing."
-                : "Save or clear your pending Personal Vault Key PDFs before starting another vault."
+                ? "Wait until this Personal Vault is locked."
+                : "You still have Key PDFs that aren’t saved. Save or clear them first."
             isActive = true
             return
         }
@@ -183,15 +183,15 @@ final class PersonalVaultIOSModel: ObservableObject {
         guard manifest.isPersonal else { return }
         if isSealing || hasPendingKeys {
             errorMessage = isSealing
-                ? "Wait for the current Personal Vault to finish sealing."
-                : "Save or clear your pending Personal Vault Key PDFs before starting another setup."
+                ? "Wait until this Personal Vault is locked."
+                : "You still have Key PDFs that aren’t saved. Save or clear them first."
             isActive = true
             return
         }
         guard manifest.mode == .create else {
             errorMessage = manifest.mode == .update
-                ? "Personal Vault updates require verifying your printed 128-bit update code in Baton Lock for Mac."
-                : "This Personal Vault receipt is for Baton Keys web import, not creating a new vault on iOS."
+                ? "To change what’s in a Personal Vault, use Baton Lock for Mac."
+                : "This is the receipt of a vault you already have. Use it on batonkeys.com, or in Baton Lock for Mac."
             isActive = true
             return
         }
@@ -311,7 +311,7 @@ final class PersonalVaultIOSModel: ObservableObject {
 
         let sessionId = UUID().uuidString
         guard let dir = Self.sessionDirectory(for: sessionId) else {
-            errorMessage = "Could not create protected local session storage."
+            errorMessage = "Baton Lock couldn’t make a safe place for the keys on this device. Check that there’s free space, then try again."
             return
         }
 
@@ -359,7 +359,7 @@ final class PersonalVaultIOSModel: ObservableObject {
                     var noteData = Data(noteCopy.utf8)
                     defer { AgeCrypto.zeroizeData(&noteData) }
                     guard noteData.count <= BatonZipLimits.maxPrivateNoteBytes else {
-                        throw ZipWriteError.ioError("Private note exceeds the 256 KiB limit.")
+                        throw ZipWriteError.ioError("Your Private Note is too long. It can be up to 256 KB.")
                     }
                     var plainZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: noteName, data: noteData)])
                     defer { AgeCrypto.zeroizeData(&plainZip) }
@@ -460,10 +460,10 @@ final class PersonalVaultIOSModel: ObservableObject {
                             )
                             session.handoffStaged = true
                         } catch {
-                            session.handoffError = "Could not stage upload for Baton Keys: \(error.localizedDescription)"
+                            session.handoffError = "Baton Lock couldn’t pass the vault to Baton Keys: \(error.localizedDescription)"
                         }
                     } else {
-                        session.handoffError = "App Group storage is unavailable. Save your .zip.age file and upload it via Baton Keys."
+                        session.handoffError = "Baton Lock can’t reach the Baton Keys app on this device. Save the locked vault to Files, then upload it at batonkeys.com."
                     }
                     try? Self.writeSessionMetadata(session)
                 }
@@ -538,7 +538,7 @@ final class PersonalVaultIOSModel: ObservableObject {
 
     private nonisolated static func writeSessionMetadata(_ session: PersonalIOSSession) throws {
         guard let url = Self.activeMetaURL else {
-            throw ZipWriteError.ioError("Could not locate local session storage.")
+            throw ZipWriteError.ioError("Baton Lock couldn’t find its storage folder on this device.")
         }
         let data = try JSONEncoder().encode(session)
         try data.write(to: url, options: [.atomic, .completeFileProtection])
@@ -675,7 +675,7 @@ struct PersonalVaultIOSView: View {
                 case .sealing:
                     VStack(spacing: 12) {
                         ProgressView()
-                        Text("Encrypting vault and verifying \(model.threshold)-of-\(model.totalKeys) keys…")
+                        Text("Locking the vault and testing the keys…")
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(Heirloom.ink)
                     }
@@ -732,7 +732,7 @@ struct PersonalVaultIOSView: View {
                     Text("What is the vault receipt?")
                         .font(Heirloom.serif(22, weight: .semibold))
                         .foregroundStyle(Heirloom.ink)
-                    Text("An optional, non-secret metadata file (.batonsetup) with no keys or vault contents. Use it to host and monitor this vault on batonkeys.com (redundant storage and automatic integrity checks), or drop it back into Baton Lock later to update your vault’s contents without printing new keys.")
+                    Text("A small extra file (.batonsetup) that describes your vault. It holds no keys and none of your files, so it can’t open anything. Use it to add this vault to batonkeys.com. Or open it later in Baton Lock for Mac to change what’s in the vault without printing new keys.")
                         .font(.system(size: 15))
                         .foregroundStyle(Heirloom.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -749,9 +749,9 @@ struct PersonalVaultIOSView: View {
             }
             .presentationDetents([.medium])
         }
-        .alert("Clear local copies?", isPresented: $showClearConfirm) {
+        .alert("Clear the copies here?", isPresented: $showClearConfirm) {
             Button("Keep Working", role: .cancel) {}
-            Button("Delete Local Vault & Key Copies", role: .destructive) {
+            Button("Delete Vault & Keys Here", role: .destructive) {
                 model.clearAndFinish()
             }
         } message: {
@@ -759,14 +759,14 @@ struct PersonalVaultIOSView: View {
                 let unsavedKeys = s.keyFiles.filter { !$0.exported }.count
                 let archiveSaved = s.archiveExported || s.uploadConfirmed
                 if !archiveSaved {
-                    Text("WARNING: You have not saved or confirmed uploading the encrypted vault file (\(s.archiveFilename)). Clearing now will permanently delete the ONLY copy of your vault\(unsavedKeys > 0 ? " and \(unsavedKeys) unsaved key(s)" : "").")
+                    Text("You haven’t saved or uploaded the locked vault (\(s.archiveFilename)) yet. If you go on, this deletes the only copy of your vault\(unsavedKeys > 0 ? " and \(unsavedKeys) unsaved \(unsavedKeys == 1 ? "key" : "keys")" : "") for good.")
                 } else if unsavedKeys > 0 {
-                    Text("\(unsavedKeys) of \(s.totalKeys) Key PDFs have not been shared or printed yet. Clearing now overwrites and deletes all local copies from Baton Lock.")
+                    Text("\(unsavedKeys) of \(s.totalKeys) keys aren’t shared or printed yet. If you clear them now, they’re deleted for good.")
                 } else {
-                    Text("This overwrites and deletes temporary Key PDFs and the local vault copy from Baton Lock.")
+                    Text("This deletes the Key PDFs and the vault copy from Baton Lock. The copies you saved stay where they are.")
                 }
             } else {
-                Text("This overwrites and deletes temporary copies from Baton Lock.")
+                Text("This deletes the copies from Baton Lock. The copies you saved stay where they are.")
             }
         }
     }
@@ -803,12 +803,12 @@ struct PersonalVaultIOSView: View {
                     .font(.system(size: 10.5, weight: .bold))
                     .tracking(1.0)
                     .foregroundStyle(Heirloom.brass)
-                Text("Configure your vault & keys")
+                Text("Name your vault and choose its keys")
                     .font(Heirloom.serif(24, weight: .regular))
                     .foregroundStyle(Heirloom.ink)
             }
 
-            Text("Any \(model.threshold) of \(model.totalKeys) keys will unlock this vault. No check-ins or trustees—keep a copy of the encrypted .zip.age file alongside your keys.")
+            Text("You need \(model.threshold == model.totalKeys ? "all \(model.totalKeys) keys" : "any \(model.threshold) of the \(model.totalKeys) keys") and the locked vault file to open this vault. Keep the keys in different places, and keep a copy of the vault file too.")
                 .font(.system(size: 13))
                 .foregroundStyle(Heirloom.muted)
 
@@ -817,17 +817,17 @@ struct PersonalVaultIOSView: View {
                     .font(.system(size: 10, weight: .bold))
                     .tracking(0.8)
                     .foregroundStyle(Heirloom.subtle)
-                TextField("e.g., Bitcoin Cold Storage", text: $model.vaultName)
+                TextField("For example: Family papers", text: $model.vaultName)
                     .textFieldStyle(.roundedBorder)
             }
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("Unlock rule")
+                    Text("Keys needed to open it")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Heirloom.ink)
                     Spacer()
-                    Picker("Unlock rule", selection: Binding(
+                    Picker("Keys needed to open it", selection: Binding(
                         get: { model.rulePreset },
                         set: { model.selectRulePreset($0) }
                     )) {
@@ -841,8 +841,8 @@ struct PersonalVaultIOSView: View {
 
                 if model.rulePreset == .custom {
                     VStack(spacing: 8) {
-                        Stepper("Keys needed (n): \(model.threshold)", value: $model.threshold, in: 2...model.totalKeys)
-                        Stepper("Total keys (m): \(model.totalKeys)", value: $model.totalKeys, in: 2...BatonKeyGenerator.maxPersonalKeys)
+                        Stepper("Keys needed: \(model.threshold)", value: $model.threshold, in: 2...model.totalKeys)
+                        Stepper("Keys in total: \(model.totalKeys)", value: $model.totalKeys, in: 2...BatonKeyGenerator.maxPersonalKeys)
                             .onChange(of: model.totalKeys) { _, _ in model.syncLabels() }
                     }
                     .padding(12)
@@ -851,7 +851,7 @@ struct PersonalVaultIOSView: View {
                 }
 
                 if model.threshold == model.totalKeys {
-                    Text("All \(model.totalKeys) keys will be required—losing even one key permanently locks this vault.")
+                    Text("You will need all \(model.totalKeys) keys. If you lose even one, nobody can open this vault again.")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Heirloom.brassInk)
                         .padding(10)
@@ -861,7 +861,7 @@ struct PersonalVaultIOSView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("OPTIONAL KEY LABELS (PRINTED ONLY ON EACH KEY’S PDF)")
+                Text("KEY LABELS (OPTIONAL, PRINTED ON THE KEY)")
                     .font(.system(size: 10, weight: .bold))
                     .tracking(0.8)
                     .foregroundStyle(Heirloom.subtle)
@@ -871,7 +871,7 @@ struct PersonalVaultIOSView: View {
                             .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(Heirloom.muted)
                             .frame(width: 48, alignment: .leading)
-                        TextField("e.g., Home Safe, Bank Box", text: Binding(
+                        TextField("For example: Home safe, Bank box", text: Binding(
                             get: { i < model.keyLabels.count ? model.keyLabels[i] : "" },
                             set: { val in
                                 model.syncLabels()
@@ -888,7 +888,7 @@ struct PersonalVaultIOSView: View {
                 model.configureStep = 2
             } label: {
                 HStack(spacing: 6) {
-                    Text("Next: Add contents")
+                    Text("Next: Add files or a note")
                     Image(systemName: "arrow.right")
                         .font(.system(size: 12, weight: .semibold))
                 }
@@ -931,7 +931,7 @@ struct PersonalVaultIOSView: View {
                     .font(.system(size: 10.5, weight: .bold))
                     .tracking(1.0)
                     .foregroundStyle(Heirloom.brass)
-                Text("Add vault contents")
+                Text("Add files or a note")
                     .font(Heirloom.serif(24, weight: .regular))
                     .foregroundStyle(Heirloom.ink)
             }
@@ -947,13 +947,13 @@ struct PersonalVaultIOSView: View {
                 if !model.selectedSourceURLs.isEmpty {
                     personalCrossTabWarningIOS(
                         title: "Selected files won’t be included.",
-                        body: "Vaults hold either a note or files—not both. Sealing here encrypts only your Private Note.",
+                        body: "A vault holds either a note or files. Only your Private Note will be locked.",
                         clearLabel: "Clear files"
                     ) {
                         model.clearSelectedSources()
                     }
                 }
-                Text("For your safety, switching away from Baton Lock clears any unsaved note draft.")
+                Text("If you leave Baton Lock before the note is locked, the note is cleared.")
                     .font(.system(size: 12))
                     .foregroundStyle(Heirloom.muted)
                 HardenedNoteTextViewIOS(text: $model.noteText)
@@ -968,7 +968,7 @@ struct PersonalVaultIOSView: View {
                 if model.hasNoteDraft {
                     personalCrossTabWarningIOS(
                         title: "Private Note won’t be included.",
-                        body: "Vaults hold either files or a note—not both. Sealing here encrypts only your selected files and discards the unsaved note.",
+                        body: "A vault holds either files or a note. If you go on with files, your unsaved note is discarded.",
                         clearLabel: "Clear note"
                     ) {
                         model.clearNoteDraft()
@@ -985,7 +985,7 @@ struct PersonalVaultIOSView: View {
             Button {
                 model.sealPersonalVault()
             } label: {
-                Label("Encrypt & Make \(model.totalKeys) Keys", systemImage: "lock.shield.fill")
+                Label("Lock Vault & Make \(model.totalKeys) Keys", systemImage: "lock.shield.fill")
             }
             .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
             .disabled(!model.canSeal)
@@ -1027,14 +1027,14 @@ struct PersonalVaultIOSView: View {
     private func exportKeysView(session: PersonalIOSSession) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("VAULT ENCRYPTED · SET \(session.setId)")
+                Text("VAULT LOCKED · SET \(session.setId)")
                     .font(.system(size: 10.5, weight: .bold))
                     .tracking(1.0)
                     .foregroundStyle(Heirloom.emerald)
                 Text(session.vaultName)
                     .font(Heirloom.serif(22, weight: .regular))
                     .foregroundStyle(Heirloom.ink)
-                Text("Verified \(session.testedGroups) combinations (\(session.threshold) of \(session.totalKeys) unlock).")
+                Text("The keys are tested and they work: \(session.threshold == session.totalKeys ? "you need all \(session.totalKeys)" : "any \(session.threshold) of \(session.totalKeys) open the vault").")
                     .font(.system(size: 13))
                     .foregroundStyle(Heirloom.muted)
             }
@@ -1047,7 +1047,7 @@ struct PersonalVaultIOSView: View {
                     archiveExportTarget = ArchiveExportURL(url: url)
                 } label: {
                     Label(
-                        session.archiveExported ? "Encrypted Vault Saved to Files (.zip.age) ✓" : "Save Encrypted Vault to Files (.zip.age)",
+                        session.archiveExported ? "Locked Vault Saved to Files ✓" : "Save Locked Vault to Files",
                         systemImage: session.archiveExported ? "checkmark.circle.fill" : "folder.badge.plus"
                     )
                 }
@@ -1099,7 +1099,7 @@ struct PersonalVaultIOSView: View {
                         shareTarget = .receipt(r)
                     }
                 } label: {
-                    Label("Save Vault Receipt (.batonsetup)", systemImage: "doc.badge.gearshape")
+                    Label("Save Vault Receipt", systemImage: "doc.badge.gearshape")
                 }
                 .buttonStyle(VellumPillButtonStyle(fullWidth: true))
 
@@ -1120,7 +1120,7 @@ struct PersonalVaultIOSView: View {
             Button {
                 showClearConfirm = true
             } label: {
-                Text(canFinishSafely ? "Clear Local Copies & Finish" : "Discard Unsaved Vault & Keys…")
+                Text(canFinishSafely ? "Clear Copies & Finish" : "Discard Unsaved Vault & Keys…")
             }
             .buttonStyle(VellumPillButtonStyle(fullWidth: true))
         }

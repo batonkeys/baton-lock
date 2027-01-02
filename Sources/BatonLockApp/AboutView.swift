@@ -3,8 +3,8 @@ import SwiftUI
 
 struct AboutView: View {
     private var versionString: String {
-        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.9.1"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "19"
+        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.9.2"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "20"
         return "Version \(short) (\(build))"
     }
 
@@ -21,41 +21,47 @@ struct AboutView: View {
                         Text("Baton Lock")
                             .font(Heirloom.serif(22, weight: .semibold))
                             .foregroundStyle(Heirloom.ink)
-                        Text("\(versionString) · Universal (Apple Silicon & Intel)")
+                        Text("\(versionString) · Apple silicon and Intel")
                             .font(.system(size: 11.5, design: .monospaced))
                             .foregroundStyle(Heirloom.muted)
                     }
                     Spacer()
                 }
 
-                Text("Free, zero-network split-key vault studio for Personal Vaults and Baton Keys digital inheritance. Seal folders or private notes into post-quantum hybrid age v1.3 (.zip.age) vaults with encrypted filenames, create self-tested Shamir recovery Key PDFs, update vaults without replacing keys, and unlock vaults completely offline.")
+                Text("Baton Lock locks your files in a vault, makes the keys that open it, and opens it again when it’s needed. It’s free, and it never connects to the internet. Use it for your own Personal Vaults, or with Baton Keys to pass things on to the people you trust.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(Heirloom.ink)
                     .lineSpacing(2)
 
+                Text("TECHNICAL DETAILS")
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(Heirloom.brass)
+                    .padding(.bottom, -8)
+
                 VStack(alignment: .leading, spacing: 10) {
                     specRow(
                         icon: "lock.shield.fill",
-                        title: "Kernel-Enforced Offline",
-                        detail: "macOS App Sandbox is enabled with zero network entitlements, zero telemetry, and no auto-updater."
+                        title: "Always offline",
+                        detail: "Runs in the macOS App Sandbox without any network entitlement, so macOS blocks it from going online. It has no tracking and doesn’t update itself."
                     )
                     Divider().overlay(Heirloom.stoneLine)
                     specRow(
                         icon: "doc.zipper",
-                        title: "Post-Quantum Hybrid age (.zip.age)",
-                        detail: "ML-KEM-768 + X25519 (X-Wing / age v1.3) + ChaCha20-Poly1305 STREAM over a standard .zip. Encrypts all filenames, updates without new keys, and also decrypts with the age CLI."
+                        title: "An open vault format (.zip.age)",
+                        detail: "A normal .zip, encrypted with post-quantum age v1.3 (ML-KEM-768 + X25519, ChaCha20-Poly1305). File names are hidden too. The age command-line tool can also open it."
                     )
                     Divider().overlay(Heirloom.stoneLine)
                     specRow(
                         icon: "key.fill",
-                        title: "Open DMS4 Shamir Keys",
-                        detail: "GF(2⁸) weighted threshold shares (2 inner, or 1 inner + 2 outer) splitting the 256-bit post-quantum seed. Backward-compatible with earlier DMS3 vaults, batonkeys.com/recovery, and Baton Lock for iOS."
+                        title: "Keys that only work together (DMS4)",
+                        detail: "The vault’s 256-bit key is split with Shamir’s secret sharing over GF(2⁸). Too few keys reveal nothing. Keys also work at batonkeys.com/recovery, and older DMS3 keys still work here."
                     )
                     Divider().overlay(Heirloom.stoneLine)
                     specRow(
                         icon: "flame.fill",
-                        title: "Ephemeral Secrets & Zero Clipboard",
-                        detail: "Private keys live only in memory and are wiped immediately. Key PDFs stay off Desktop/iCloud and are zeroed & unlinked on destroy or quit."
+                        title: "Nothing secret left behind",
+                        detail: "Decryption keys stay in memory and never go to the clipboard. Key PDFs stay in the app’s own folder, outside iCloud, and are overwritten and deleted when you clear them."
                     )
                 }
                 .padding(14)
@@ -63,11 +69,12 @@ struct AboutView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
 
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("VERIFY ENTITLEMENTS YOURSELF IN TERMINAL")
+                    Text("CHECK IT YOURSELF IN TERMINAL")
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(0.8)
                         .foregroundStyle(Heirloom.brass)
                     Text(verifyCommand)
+                        .fixedSize(horizontal: false, vertical: true)
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(Heirloom.ink)
                         .textSelection(.enabled)
@@ -80,9 +87,9 @@ struct AboutView: View {
                 HStack(spacing: 16) {
                     linkButton("batonkeys.com", url: "https://batonkeys.com")
                     linkButton("Source on GitHub", url: "https://github.com/batonkeys/baton-lock")
-                    linkButton("Releases & Checksums", url: "https://github.com/batonkeys/baton-lock/releases")
+                    linkButton("Releases", url: "https://github.com/batonkeys/baton-lock/releases")
                     Spacer()
-                    Text("PolyForm Shield License")
+                    Text("License: PolyForm Shield")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Heirloom.subtle)
                 }

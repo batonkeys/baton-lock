@@ -94,7 +94,7 @@ struct ContentView: View {
         }
         .sheet(item: $saveKeyTarget) { item in
             SaveKeyLabelSheet(payload: item.payload, setId: item.setId, wallet: wallet) {
-                savedToast = "Key saved offline in Face ID–protected Keychain."
+                savedToast = "Key saved on this device, protected by Face ID."
             }
             .presentationDetents([.medium])
         }
@@ -155,7 +155,7 @@ struct ContentView: View {
                    let image = UIImage(data: data) {
                     unlockModel.importKeyImage(image, sourceLabel: "Photo Library")
                 } else {
-                    unlockModel.statusBanner = (true, "Could not load the selected photo.")
+                    unlockModel.statusBanner = (true, "Baton Lock couldn’t open that photo.")
                 }
                 selectedPhotoItem = nil
             }
@@ -257,7 +257,7 @@ struct ContentView: View {
                 Text("Files unlocked")
                     .font(Heirloom.serif(29, weight: .regular))
                     .foregroundStyle(Heirloom.ink)
-                Text("\(unlockModel.unlockedFiles.count) \(unlockModel.unlockedFiles.count == 1 ? "file" : "files") unlocked privately on this device. Save the folder to Files, or tap any file to view it here.")
+                Text("\(unlockModel.unlockedFiles.count) \(unlockModel.unlockedFiles.count == 1 ? "file" : "files") unlocked on this device. Save the folder to Files, or tap a file to look at it here.")
                     .font(.system(size: 14.5))
                     .foregroundStyle(Heirloom.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -267,8 +267,8 @@ struct ContentView: View {
                     .foregroundStyle(Heirloom.ink)
                 Text(
                     unlockModel.usedDirectSecretKey
-                        ? "Your decryption key is loaded offline. Choose the encrypted vault file to view or save its contents."
-                        : "Your group’s keys are combined offline. Choose the encrypted vault file to view or save its contents."
+                        ? "You have the decryption key. Now choose the locked vault file."
+                        : "You have enough keys. Now choose the locked vault file."
                 )
                 .font(.system(size: 14.5))
                 .foregroundStyle(Heirloom.muted)
@@ -277,7 +277,7 @@ struct ContentView: View {
                 Text("Open a Baton Keys vault")
                     .font(Heirloom.serif(29, weight: .regular))
                     .foregroundStyle(Heirloom.ink)
-                Text("Someone left encrypted files for your group to unlock together. Scan your recovery keys here—everything stays private and offline, with no account needed.")
+                Text("Did someone leave you a key? Together with the other key holders, you can open their vault here. You don’t need an account, and nothing is sent anywhere.")
                     .font(.system(size: 14.5))
                     .foregroundStyle(Heirloom.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -289,12 +289,12 @@ struct ContentView: View {
 
     private var combineKeysActiveCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            StepCardHeaderView(step: "01", label: "Combine keys", active: true, pill: .next)
+            StepCardHeaderView(step: "01", label: "Add keys", active: true, pill: .next)
 
             Text(
                 unlockModel.scannedKeys.isEmpty
-                    ? "Scan printed or on-screen recovery keys until you reach quorum."
-                    : "Keep scanning keys from the rest of your group."
+                    ? "Scan each key, on paper or on a screen, until there are enough."
+                    : "Keep adding keys from the other key holders."
             )
             .font(.system(size: 14))
             .foregroundStyle(Heirloom.muted)
@@ -344,7 +344,7 @@ struct ContentView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "qrcode.viewfinder")
                             .font(.system(size: 17, weight: .semibold))
-                        Text(unlockModel.scannedKeys.isEmpty ? "Scan Key QR Code" : "Scan Another Key QR")
+                        Text(unlockModel.scannedKeys.isEmpty ? "Scan a Key" : "Scan Another Key")
                     }
                 }
                 .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
@@ -426,7 +426,7 @@ struct ContentView: View {
                                     .tracking(0.8)
                                     .foregroundStyle(Heirloom.subtle)
                             }
-                            Text("\(unlockModel.scannedKeys.count) \(unlockModel.scannedKeys.count == 1 ? "key" : "keys") added · need more to unlock")
+                            Text("\(unlockModel.scannedKeys.count) \(unlockModel.scannedKeys.count == 1 ? "key" : "keys") added · more needed")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(Heirloom.ink)
                         }
@@ -461,7 +461,7 @@ struct ContentView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "bookmark.fill")
                                     .font(.system(size: 12))
-                                Text("Hold this key on this device for later")
+                                Text("Save this key on this device")
                                     .font(.system(size: 13, weight: .semibold))
                             }
                             .foregroundStyle(Heirloom.emerald)
@@ -523,7 +523,7 @@ struct ContentView: View {
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
                             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Heirloom.emerald))
-                        Text(unlockModel.usedDirectSecretKey && unlockModel.scannedKeys.isEmpty ? "DECRYPTION KEY" : "KEYS COMBINED")
+                        Text(unlockModel.usedDirectSecretKey && unlockModel.scannedKeys.isEmpty ? "DECRYPTION KEY" : "ENOUGH KEYS")
                             .font(.system(size: 11, weight: .bold))
                             .tracking(0.9)
                             .foregroundStyle(Heirloom.emerald)
@@ -575,7 +575,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 10) {
             StepCardHeaderView(
                 step: "02",
-                label: "Open files",
+                label: "Open the vault",
                 active: false,
                 pill: .waiting(unlockModel.archiveURL != nil ? "Vault loaded" : "After Step 01")
             )
@@ -589,7 +589,7 @@ struct ContentView: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Heirloom.ink)
                             .lineLimit(1)
-                        Text("\(Heirloom.formatBytes(summary.fileSize)) · Ready once keys are combined")
+                        Text("\(Heirloom.formatBytes(summary.fileSize)) · Opens when there are enough keys")
                             .font(.system(size: 12))
                             .foregroundStyle(Heirloom.muted)
                     }
@@ -603,7 +603,7 @@ struct ContentView: View {
                 .padding(11)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Heirloom.parchment))
             } else {
-                Text("Choose the encrypted vault file once enough recovery keys are combined.")
+                Text("When there are enough keys, choose the locked vault file.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Heirloom.muted)
             }
@@ -615,7 +615,7 @@ struct ContentView: View {
 
     private var openFilesActiveCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            StepCardHeaderView(step: "02", label: "Open files", active: true, pill: .next)
+            StepCardHeaderView(step: "02", label: "Open the vault", active: true, pill: .next)
 
             if let url = unlockModel.archiveURL, let summary = unlockModel.archiveSummary {
                 HStack(spacing: 12) {
@@ -660,24 +660,24 @@ struct ContentView: View {
                     Button {
                         unlockModel.unlockArchive()
                     } label: {
-                        Label("Open files", systemImage: "lock.open.fill")
+                        Label("Open the vault", systemImage: "lock.open.fill")
                     }
                     .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
                 }
             } else {
-                Text("Pick the encrypted vault file saved in Files (usually in Downloads).")
+                Text("Choose the locked vault file in Files. It’s usually in Downloads.")
                     .font(.system(size: 14))
                     .foregroundStyle(Heirloom.muted)
 
                 Button {
                     showVaultFileImporter = true
                 } label: {
-                    Label("Choose encrypted vault file", systemImage: "folder.badge.plus")
+                    Label("Choose locked vault file", systemImage: "folder.badge.plus")
                 }
                 .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
             }
 
-            Text("Unlocked files can be saved to Files (including iCloud Drive for your Mac). To keep unlocked files off iCloud entirely, copy the recovery key below and open on a Mac with Baton Lock or the offline HTML recovery file.")
+            Text("You can save the unlocked files in iCloud Drive or only on this device. Or open the vault on a computer: see below.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Heirloom.subtle)
                 .fixedSize(horizontal: false, vertical: true)
@@ -701,7 +701,7 @@ struct ContentView: View {
                         Text("Opening on a computer instead?")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Heirloom.ink)
-                        Text("Copy recovery key for Mac Baton Lock or offline HTML")
+                        Text("Copy the decryption key for Baton Lock for Mac or the offline unlocking page")
                             .font(.system(size: 12.5))
                             .foregroundStyle(Heirloom.muted)
                     }
@@ -717,7 +717,7 @@ struct ContentView: View {
             if showComputerKeyDrawer {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text("VAULT RECOVERY KEY")
+                        Text("DECRYPTION KEY")
                             .font(.system(size: 10.5, weight: .bold))
                             .tracking(1.0)
                             .foregroundStyle(Heirloom.brassLight)
@@ -742,7 +742,7 @@ struct ContentView: View {
                         Button {
                             unlockModel.showSecretKey.toggle()
                         } label: {
-                            Text(unlockModel.showSecretKey ? "Mask" : "Reveal")
+                            Text(unlockModel.showSecretKey ? "Hide" : "Show")
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(0.85))
                                 .padding(.horizontal, 10)
@@ -760,7 +760,7 @@ struct ContentView: View {
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Heirloom.obsidianCard))
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Heirloom.obsidianLine, lineWidth: 1))
 
-                    Text(copiedRecently ? "Copied — clipboard clears automatically in 2 minutes." : "Clipboard clears automatically 2 minutes after copying.")
+                    Text(copiedRecently ? "Copied. The clipboard is cleared in 2 minutes." : "The clipboard is cleared 2 minutes after you copy.")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.72))
                 }
@@ -780,7 +780,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("UNLOCKED IN MEMORY · ZERO FILES WRITTEN")
+                        Text("UNLOCKED · NOT SAVED ON THIS DEVICE")
                             .font(.system(size: 10.5, weight: .bold))
                             .tracking(1.0)
                             .foregroundStyle(Heirloom.emerald)
@@ -820,14 +820,14 @@ struct ContentView: View {
                             Text("Private note hidden")
                                 .font(Heirloom.serif(18, weight: .semibold))
                                 .foregroundStyle(Heirloom.ink)
-                            Text("Make sure nobody can see your screen before revealing.")
+                            Text("Make sure nobody else can see your screen.")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Heirloom.muted)
                                 .multilineTextAlignment(.center)
                             Button {
                                 noteRevealed = true
                             } label: {
-                                Label("Reveal Note", systemImage: "eye")
+                                Label("Show Note", systemImage: "eye")
                             }
                             .buttonStyle(VellumPillButtonStyle())
                         }
@@ -845,7 +845,7 @@ struct ContentView: View {
                     )
                     copiedRecently = true
                 } label: {
-                    Label(copiedRecently ? "Copied (auto-clears in 2 min)" : "Copy Note (auto-clears in 2 min)", systemImage: "doc.on.doc")
+                    Label(copiedRecently ? "Copied (cleared in 2 minutes)" : "Copy Note (cleared after 2 minutes)", systemImage: "doc.on.doc")
                 }
                 .buttonStyle(VellumPillButtonStyle(fullWidth: true))
 
@@ -853,7 +853,7 @@ struct ContentView: View {
                     noteRevealed = false
                     unlockModel.clearAll()
                 } label: {
-                    Text("Close & Wipe from Memory")
+                    Text("Close Note")
                 }
                 .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
             }
@@ -905,7 +905,7 @@ struct ContentView: View {
                 }
 
                 HStack(spacing: 10) {
-                    Text("Choose **iCloud Drive** to open these on your Mac, or **On My iPhone** to keep them local.")
+                    Text("Choose **iCloud Drive** to open these on your Mac, or **On My iPhone** to keep them only here.")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Heirloom.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1013,7 +1013,7 @@ struct ContentView: View {
             Button {
                 unlockModel.clearAll()
             } label: {
-                Text("Clear temporary files from this device")
+                Text("Clear these files from this device")
             }
             .buttonStyle(SolidCrimsonPillButtonStyle(fullWidth: true))
         }

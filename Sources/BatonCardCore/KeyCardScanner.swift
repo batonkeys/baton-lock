@@ -11,9 +11,9 @@ public enum KeyScanError: Error, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unreadableFile(let name):
-            return "Could not read '\(name)' as a PDF or image."
+            return "Baton Lock couldn’t read “\(name)”. Choose a Key PDF or a photo of a key."
         case .noKeyFound(let name):
-            return "No valid Baton Keys recovery code was found in '\(name)'."
+            return "There’s no key in “\(name)” that Baton Lock can read. If it’s a photo, take a sharper one, or type the key."
         }
     }
 }

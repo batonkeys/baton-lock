@@ -38,8 +38,8 @@ struct ManualCodeEntrySheet: View {
                     VStack(alignment: .leading, spacing: 16) {
                         Text(
                             directKeyMode
-                                ? "Paste the reconstructed decryption key (starting with AGE-SECRET-KEY-PQ-1… or AGE-SECRET-KEY-1…) that you copied after combining keys on another device."
-                                : "Type or paste a recovery key code from a Baton Keys PDF (DMS4… or DMS3…), or paste a reconstructed decryption key (AGE-SECRET-KEY-…). Spaces and line breaks don’t matter."
+                                ? "Paste the decryption key you copied on another device. It starts with AGE-SECRET-KEY."
+                                : "Type or paste the text printed on a key. It starts with DMS4 or DMS3. Spaces and line breaks don’t matter."
                         )
                         .font(.system(size: 14.5))
                         .foregroundStyle(Heirloom.muted)
@@ -47,7 +47,7 @@ struct ManualCodeEntrySheet: View {
 
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text(directKeyMode ? "DECRYPTION KEY" : "RECOVERY OR DECRYPTION KEY")
+                                Text(directKeyMode ? "DECRYPTION KEY" : "KEY")
                                     .font(.system(size: 11, weight: .semibold))
                                     .tracking(0.8)
                                     .foregroundStyle(Heirloom.subtle)
@@ -94,7 +94,7 @@ struct ManualCodeEntrySheet: View {
                             HStack(spacing: 8) {
                                 Image(systemName: "checkmark.seal.fill")
                                     .foregroundStyle(Heirloom.emerald)
-                                Text("Valid decryption key — ready to open your encrypted vault.")
+                                Text("This decryption key is complete.")
                                     .font(.system(size: 13.5, weight: .medium))
                                     .foregroundStyle(Heirloom.emerald)
                             }
@@ -105,7 +105,7 @@ struct ManualCodeEntrySheet: View {
                             HStack(spacing: 8) {
                                 Image(systemName: "checkmark.seal.fill")
                                     .foregroundStyle(Heirloom.emerald)
-                                Text("Valid recovery key for Set \(decoded.setId).")
+                                Text("This key is complete. It belongs to Set \(decoded.setId).")
                                     .font(.system(size: 13.5, weight: .medium))
                                     .foregroundStyle(Heirloom.emerald)
                             }
@@ -133,13 +133,13 @@ struct ManualCodeEntrySheet: View {
                             case .added:
                                 dismiss()
                             case .duplicate:
-                                validationMessage = "That recovery key has already been added."
+                                validationMessage = "You already added this key."
                             case .error(let msg):
                                 validationMessage = msg
                             }
                         } label: {
                             Label(
-                                (directKeyMode || liveSecretKeyValid) ? "Use Decryption Key" : "Add Recovery Key",
+                                (directKeyMode || liveSecretKeyValid) ? "Use Decryption Key" : "Add Key",
                                 systemImage: (directKeyMode || liveSecretKeyValid) ? "key.fill" : "plus.circle.fill"
                             )
                         }
@@ -149,7 +149,7 @@ struct ManualCodeEntrySheet: View {
                     .padding(20)
                 }
             }
-            .navigationTitle(directKeyMode ? "Paste Decryption Key" : "Enter Key Code")
+            .navigationTitle(directKeyMode ? "Paste Decryption Key" : "Type a Key")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -176,7 +176,7 @@ struct SavedKeysSheet: View {
                 Heirloom.parchment.ignoresSafeArea()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("Keys saved here are protected by Face ID or your device passcode and never leave this device. Always keep your original PDF or paper printout as your long-term backup too.")
+                        Text("Keys saved here are protected by Face ID or your passcode and stay on this device. Keep the PDF or the paper key too, in case you lose this device.")
                             .font(.system(size: 14))
                             .foregroundStyle(Heirloom.muted)
 
@@ -197,7 +197,7 @@ struct SavedKeysSheet: View {
                                 Text("No saved keys yet")
                                     .font(Heirloom.serif(19, weight: .medium))
                                     .foregroundStyle(Heirloom.ink)
-                                Text("Scan or import a key on the main screen, then tap “Save key on this device” to hold a copy for later.")
+                                Text("Add a key on the main screen, then tap “Save this key on this device”.")
                                     .font(.system(size: 13.5))
                                     .foregroundStyle(Heirloom.muted)
                                     .multilineTextAlignment(.center)
@@ -261,7 +261,7 @@ struct SavedKeysSheet: View {
                     .padding(20)
                 }
             }
-            .navigationTitle("Saved Recovery Keys")
+            .navigationTitle("Saved Keys")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -290,7 +290,7 @@ struct SaveKeyLabelSheet: View {
             ZStack {
                 Heirloom.parchment.ignoresSafeArea()
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Give this key a name so you recognize it later (for example, “Key from Matt”). It is stored offline in your device Keychain protected by Face ID—keep your PDF or paper copy as a backup too.")
+                    Text("Give this key a name you’ll recognize, such as “Key from Elena”. It’s saved on this device and protected by Face ID. Keep the PDF or the paper key too.")
                         .font(.system(size: 14))
                         .foregroundStyle(Heirloom.muted)
 
@@ -351,10 +351,10 @@ struct TrustSheet: View {
                         HStack(spacing: 12) {
                             BatonMarkView(size: 40)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("Offline by Design")
+                                Text("Always offline")
                                     .font(Heirloom.serif(22, weight: .medium))
                                     .foregroundStyle(Heirloom.ink)
-                                Text("Zero network calls · Zero telemetry")
+                                Text("Nothing is ever sent from this app")
                                     .font(.system(size: 13.5))
                                     .foregroundStyle(Heirloom.emerald)
                             }
@@ -362,29 +362,29 @@ struct TrustSheet: View {
 
                         trustRow(
                             icon: "lock.shield.fill",
-                            title: "No internet access needed",
-                            body: "Baton Lock contains zero networking code, zero analytics, and zero cloud SDKs. You can turn on Airplane Mode before locking or unlocking a vault."
+                            title: "It doesn’t use the internet",
+                            body: "Baton Lock has no code for going online and doesn’t track you. You can turn on Airplane Mode and everything still works."
                         )
                         trustRow(
                             icon: "arrow.left.arrow.right",
-                            title: "Encrypted-only handoff to Baton Keys",
-                            body: "When creating a vault alongside Baton Keys on this device, only the already-encrypted vault file crosses locally—recovery keys and unencrypted files never leave Baton Lock."
+                            title: "Baton Keys only gets the locked vault",
+                            body: "If you use the Baton Keys app, Baton Lock passes it the locked vault to upload. It never passes on keys or unlocked files."
                         )
                         trustRow(
                             icon: "doc.on.clipboard",
-                            title: "Auto-clearing clipboard",
-                            body: "Reconstructed recovery keys are never copied automatically. If you explicitly copy one to open on a computer, iOS expires the clipboard entry after 2 minutes."
+                            title: "The clipboard is cleared",
+                            body: "Baton Lock copies the decryption key only when you tap Copy. Your device then clears it after 2 minutes."
                         )
                         trustRow(
                             icon: "trash.slash.fill",
-                            title: "Zero-wiped local storage",
-                            body: "Temporary unlocked files live in private local storage excluded from iCloud Backup and are overwritten with zeros when cleared or on relaunch. Unsent recovery key PDFs stay in backup-excluded protected storage until you clear each one."
+                            title: "Temporary files are deleted",
+                            body: "Unlocked files stay in Baton Lock until you clear them or open the app again. Then they’re overwritten and deleted. Keys you haven’t sent stay until you clear them. Neither goes into your iCloud Backup."
                         )
                     }
                     .padding(20)
                 }
             }
-            .navigationTitle("Security & Offline Guarantee")
+            .navigationTitle("How it stays private")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -448,7 +448,7 @@ struct AboutSheet: View {
                                 .foregroundStyle(Heirloom.muted)
                         }
 
-                        Text("Offline split-key vault studio for Personal and Baton Keys Inheritance vaults.")
+                        Text("Lock files in a vault, make the keys, and open the vault again. Free, and always offline.")
                             .font(.system(size: 15))
                             .foregroundStyle(Heirloom.muted)
                             .multilineTextAlignment(.center)
@@ -459,7 +459,7 @@ struct AboutSheet: View {
                             Divider().overlay(Heirloom.stoneLine)
                             specRow("Vault encryption", "age v1.3 · ML-KEM-768 + X25519 + ChaCha20-Poly1305")
                             Divider().overlay(Heirloom.stoneLine)
-                            specRow("Network access", "None · 100% offline")
+                            specRow("Network access", "None")
                             Divider().overlay(Heirloom.stoneLine)
                             specRow("License", "PolyForm Shield · Lakpa, SLU")
                         }
@@ -470,7 +470,7 @@ struct AboutSheet: View {
                             if let repoURL = URL(string: "https://github.com/batonkeys/baton-lock") {
                                 Link(destination: repoURL) {
                                     HStack {
-                                        Label("Inspect Source Code on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                                        Label("See the source code on GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
                                         Spacer()
                                         Image(systemName: "arrow.up.right")
                                             .font(.system(size: 12, weight: .semibold))

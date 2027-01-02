@@ -249,27 +249,27 @@ public enum BatonCardPayload {
         let norm = normalize(text)
         let parts = norm.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard let first = parts.first, first.hasPrefix("DMS") else {
-            throw CardError.badFormat("This does not look like a key: it should start with DMS4 (or DMS3).")
+            throw CardError.badFormat("This doesn’t look like a key. A key starts with DMS4 or DMS3.")
         }
         if first == "DMS1" || first == "DMS2" {
-            throw CardError.badVersion("This key uses an older format (\(first)) that is no longer accepted. Current Baton Keys recovery keys start with DMS4 (or DMS3 for earlier vaults).")
+            throw CardError.badVersion("This key is too old to use (\(first)). Keys that work start with DMS4 or DMS3.")
         }
         if !supportedVersions.contains(first) {
             if supportedVersions.contains(where: { first.hasPrefix($0) }) {
-                throw CardError.badFormat("Part of this key is missing or extra; check it was copied completely.")
+                throw CardError.badFormat("Part of this key is missing, or there’s too much. Check that you copied all of it.")
             }
-            throw CardError.badVersion("This key uses format \(first.prefix(12)), which this app does not understand.")
+            throw CardError.badVersion("This version of Baton Lock doesn’t know this kind of key (\(first.prefix(12))). Download the latest Baton Lock and try again.")
         }
         let cardVersion = first
         guard parts.count == 6, parts[5].count == checkLength else {
-            throw CardError.badFormat("Part of this key is missing or extra; check it was copied completely.")
+            throw CardError.badFormat("Part of this key is missing, or there’s too much. Check that you copied all of it.")
         }
         guard let lastSlash = norm.lastIndex(of: "/") else {
-            throw CardError.badFormat("Part of this key is missing or extra.")
+            throw CardError.badFormat("Part of this key is missing, or there’s too much. Check that you copied all of it.")
         }
         let body = String(norm[..<lastSlash])
         guard checksum(body) == parts[5] else {
-            throw CardError.badChecksum("This key has a typo or misread character somewhere; check it carefully.")
+            throw CardError.badChecksum("This key has a typing mistake somewhere. Check it letter by letter.")
         }
         let setId = parts[1]
         let tStr = parts[2]
@@ -277,36 +277,36 @@ public enum BatonCardPayload {
         let shareText = parts[4]
 
         guard isBase32(setId, exactLength: 8) else {
-            throw CardError.badFormat("The key set ID is not valid.")
+            throw CardError.badFormat("The set ID in this key isn’t right. Check what you typed.")
         }
         guard isBase32(verifier, exactLength: verifierLength) else {
-            throw CardError.badFormat("The key's check code is not valid.")
+            throw CardError.badFormat("Part of this key isn’t right. Check what you typed.")
         }
         guard !tStr.hasPrefix("0"), tStr.allSatisfy(\.isNumber),
               let threshold = Int(tStr), threshold >= 2 && threshold <= 255 else {
-            throw CardError.badFormat("The number of shares needed is not valid.")
+            throw CardError.badFormat("Part of this key isn’t right. Check what you typed.")
         }
 
         var shares: [[UInt8]] = []
         for piece in shareText.split(separator: ".", omittingEmptySubsequences: false).map(String.init) {
             guard isBase32(piece) else {
-                throw CardError.badFormat("A share on this key is not valid.")
+                throw CardError.badFormat("Part of this key isn’t right. Check what you typed.")
             }
             do {
                 shares.append(try CrockfordBase32.decode(piece))
             } catch {
-                throw CardError.badFormat("A share on this key is not valid.")
+                throw CardError.badFormat("Part of this key isn’t right. Check what you typed.")
             }
         }
         if let problem = shareProblem(shares) {
-            throw CardError.badFormat("The shares on this key are not valid (\(problem)).")
+            throw CardError.badFormat("Part of this key isn’t right (\(problem)). Check what you typed.")
         }
         return DecodedCard(version: cardVersion, setId: setId, threshold: threshold, verifier: verifier, shares: shares)
     }
 
     public static func combineCards(_ cardTexts: [String]) throws -> CombineResult {
         guard !cardTexts.isEmpty else {
-            throw CardError.badFormat("No keys have been entered.")
+            throw CardError.badFormat("Add a key first.")
         }
         let cards = try cardTexts.map { try decodeCard($0) }
         let cardVersion = cards[0].version
@@ -319,22 +319,22 @@ public enum BatonCardPayload {
 
         for card in cards {
             if card.setId != setId {
-                throw CardError.mixedSets("This key belongs to set \(card.setId), the others to \(setId). Only keys from the same set can be combined.")
+                throw CardError.mixedSets("This key is from Set \(card.setId). The others are from Set \(setId). Only keys from the same set open a vault together.")
             }
             if card.version != cardVersion {
-                throw CardError.conflictingCards("Keys of set \(setId) disagree on format (\(cardVersion) and \(card.version)).")
+                throw CardError.conflictingCards("These keys for Set \(setId) don’t belong together (\(cardVersion) and \(card.version)). One of them may not be genuine.")
             }
             if card.threshold != threshold {
-                throw CardError.conflictingCards("Keys of set \(setId) disagree on how many shares are needed (\(threshold) and \(card.threshold)).")
+                throw CardError.conflictingCards("These keys for Set \(setId) don’t belong together. One of them may not be genuine.")
             }
             if card.verifier != verifier {
-                throw CardError.conflictingCards("Keys of set \(setId) disagree on their check code: they cannot all be genuine keys of one set.")
+                throw CardError.conflictingCards("These keys for Set \(setId) don’t belong together. One of them may not be genuine.")
             }
             for share in card.shares {
                 let x = share[share.count - 1]
                 if let existing = byX[x] {
                     if existing != share {
-                        throw CardError.conflictingCards("Two keys of set \(setId) hold different versions of the same share.")
+                        throw CardError.conflictingCards("Two of these keys for Set \(setId) don’t match. One of them may not be genuine.")
                     }
                 } else {
                     byX[x] = share
@@ -344,7 +344,7 @@ public enum BatonCardPayload {
         }
 
         if shareProblem(orderedUnique) != nil {
-            throw CardError.conflictingCards("Keys of set \(setId) hold shares that do not fit together.")
+            throw CardError.conflictingCards("These keys for Set \(setId) don’t belong together. One of them may not be genuine.")
         }
 
         if orderedUnique.count < threshold {
@@ -359,7 +359,7 @@ public enum BatonCardPayload {
               constantTimeEqual(cardVerifier(setId: setId, publicKey: publicKey), verifier) else {
             var tmp = recovered
             ShamirSecretSharing.zeroize(&tmp)
-            throw CardError.combineFailed("These keys did not produce a valid vault decryption key. One of them may be damaged or not genuine.")
+            throw CardError.combineFailed("These keys don’t open the vault together. One of them may be damaged or not genuine.")
         }
 
         return CombineResult(

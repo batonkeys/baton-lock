@@ -122,7 +122,7 @@ struct CreateVaultView: View {
                         if let handler = onLoadPersonalManifest {
                             handler(loaded)
                         } else {
-                            model.errorMessage = "Personal Vault setup files must be opened in Personal Vault mode."
+                            model.errorMessage = "This setup file is for a Personal Vault. Choose Personal Vault first, then open it."
                         }
                     } else {
                         model.requestLoadManifest(loaded)
@@ -167,7 +167,7 @@ struct CreateVaultView: View {
             showUnlockRuleSheet = false
         }
         .confirmationDialog(
-            "Return to previous screen?",
+            "Go back?",
             isPresented: $showReturnPreviousConfirm,
             titleVisibility: .visible
         ) {
@@ -176,7 +176,7 @@ struct CreateVaultView: View {
             }
             Button("Keep going", role: .cancel) {}
         } message: {
-            Text("This clears the encrypted file and local recovery key PDFs generated in this step so you can choose different contents. Any Private Note already sealed cannot be restored here.")
+            Text("This deletes the locked vault and the keys you just made, so you can choose other contents. If you wrote a Private Note, you’ll have to write it again.")
         }
         .confirmationDialog(
             "Discard keys and start over?",
@@ -189,7 +189,7 @@ struct CreateVaultView: View {
             }
             Button("Keep going", role: .cancel) {}
         } message: {
-            Text("This clears the encrypted file and local recovery key PDFs from this device. Your trustees and account on Baton Keys are unchanged.")
+            Text("This deletes the locked vault and the keys from this device. Your trustees and your Baton Keys account stay as they are.")
         }
         .alert(
             "Replace unfinished vault setup?",
@@ -198,14 +198,14 @@ struct CreateVaultView: View {
                 set: { if !$0 { model.cancelReplaceWithPendingManifest() } }
             )
         ) {
-            Button("Discard unsent keys & load new setup", role: .destructive) {
+            Button("Discard unsent keys & start new setup", role: .destructive) {
                 model.confirmReplaceWithPendingManifest()
             }
             Button("Keep current keys", role: .cancel) {
                 model.cancelReplaceWithPendingManifest()
             }
         } message: {
-            Text("You still have unsent recovery key PDFs from your current vault. Loading a new setup will permanently destroy them.")
+            Text("Some keys for your current vault aren’t sent yet. If you start a new setup, they’re deleted for good.")
         }
     }
 
@@ -229,7 +229,7 @@ struct CreateVaultView: View {
                     icon: "person.2.fill",
                     iconTint: Heirloom.emerald,
                     iconBg: Heirloom.emeraldSoft,
-                    summary: "Create a vault for Baton Keys digital inheritance. Your encrypted vault is stored redundantly by Baton Keys, and your trustees hold the keys and are notified if you stop checking in.",
+                    summary: "For the people you leave behind. Your trustees hold the keys. Baton Keys stores the locked vault and contacts your trustees if you stop checking in.",
                     infoKind: .inheritance,
                     buttonTitle: "Start Inheritance Vault",
                     isPrimary: true
@@ -245,7 +245,7 @@ struct CreateVaultView: View {
                         icon: "key.horizontal.fill",
                         iconTint: Heirloom.brass,
                         iconBg: Heirloom.brassSoft,
-                        summary: "Create a standalone vault unlocked with your own n-of-m keys, with optional storage and monitoring through a Baton Keys account.",
+                        summary: "Just for you. Choose how many keys there are and how many it takes to open the vault, such as 2 of 3. No account needed.",
                         infoKind: .personal,
                         buttonTitle: "Create Personal Vault",
                         isPrimary: false
@@ -279,7 +279,7 @@ struct CreateVaultView: View {
                     Text("Start from Baton Keys")
                         .font(Heirloom.serif(27, weight: .regular))
                         .foregroundStyle(Heirloom.ink)
-                    Text("Open Baton Keys on this iPhone and tap “Open Baton Lock” in Vault & Keys—your trustee list loads automatically with no file downloads.")
+                    Text("In the Baton Keys app, go to Vault & Keys and tap “Open Baton Lock”. Your trustees then appear here.")
                         .font(.system(size: 14.5))
                         .foregroundStyle(Heirloom.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -289,14 +289,14 @@ struct CreateVaultView: View {
                     Text("Using batonkeys.com in Safari?")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(Heirloom.ink)
-                    Text("If you downloaded a .batonsetup file from the website, pick it here to load your trustees offline.")
+                    Text("Choose the setup file you downloaded there. Its name ends in .batonsetup.")
                         .font(.system(size: 13.5))
                         .foregroundStyle(Heirloom.muted)
 
                     Button {
                         showSetupImporter = true
                     } label: {
-                        Label("Choose .batonsetup file", systemImage: "doc.badge.plus")
+                        Label("Choose setup file", systemImage: "doc.badge.plus")
                     }
                     .buttonStyle(VellumPillButtonStyle(fullWidth: true))
                 }
@@ -375,8 +375,8 @@ struct CreateVaultView: View {
                     .foregroundStyle(Heirloom.ink)
                 Text(
                     kind == .inheritance
-                        ? "Sets up an encrypted vault tied to your Baton Keys check-in schedule and trustee roster—inner circle and outer circle—stored redundantly across two independent locations. Starts on batonkeys.com."
-                        : "Encrypt files or a private note offline and split the key into any n-of-m rule—no trustees, check-ins, or account required. Keep the encrypted vault file yourself, or host and monitor it on batonkeys.com."
+                        ? "You start in Baton Keys, where you choose your trustees and how often you check in. You lock your files and make the keys here. Baton Keys stores the locked vault in two separate places, but it never gets the keys."
+                        : "Lock files or a private note, print the keys, and keep them in different places. There are no trustees and no check-ins. Keep the locked vault file yourself, or add it to Baton Keys, which stores it in two places and checks it every week."
                 )
                 .font(.system(size: 15))
                 .foregroundStyle(Heirloom.muted)
@@ -404,13 +404,13 @@ struct CreateVaultView: View {
                     .font(.system(size: 11, weight: .bold))
                     .tracking(1.0)
                     .foregroundStyle(Heirloom.emerald)
-                Text(isUpdate ? "Choose updated contents" : "Add what you want to protect")
+                Text(isUpdate ? "Choose the new contents" : "Add what you want to protect")
                     .font(Heirloom.serif(27, weight: .regular))
                     .foregroundStyle(Heirloom.ink)
                 Text(
                     isUpdate
-                        ? "Select your updated files or write an in-memory Private Note. Everything is encrypted offline to your trustees’ existing keys."
-                        : "Select a folder or files from Files, or write a Private Note held strictly in memory—everything is encrypted offline before upload."
+                        ? "Choose your new files or write a Private Note. Your trustees’ keys will still open the vault."
+                        : "Choose a folder or files, or write a Private Note. Everything is locked on this device before it’s uploaded."
                 )
                     .font(.system(size: 14.5))
                     .foregroundStyle(Heirloom.muted)
@@ -452,7 +452,7 @@ struct CreateVaultView: View {
                                 Image(systemName: "key.horizontal.fill")
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(Heirloom.emerald)
-                                Text("Reuses your existing recovery keys—no new Key PDFs to send.")
+                                Text("Your trustees keep their keys. If you saved the public key when you made this vault, check that this one is the same.")
                                     .font(.system(size: 12.5, weight: .medium))
                                     .foregroundStyle(Heirloom.emerald)
                             }
@@ -460,13 +460,13 @@ struct CreateVaultView: View {
                                 showFullRecipientKey.toggle()
                             } label: {
                                 HStack(spacing: 6) {
-                                    Text(showFullRecipientKey ? pk : "Recipient key: \(shortPublicKey(pk))")
+                                    Text(showFullRecipientKey ? pk : "Public key: \(shortPublicKey(pk))")
                                         .font(.system(size: 11, design: .monospaced))
                                         .foregroundStyle(Heirloom.muted)
                                         .multilineTextAlignment(.leading)
                                         .textSelection(.enabled)
                                     Spacer(minLength: 4)
-                                    Text(showFullRecipientKey ? "Hide" : "Verify")
+                                    Text(showFullRecipientKey ? "Hide" : "Show all")
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(Heirloom.emerald)
                                 }
@@ -494,7 +494,7 @@ struct CreateVaultView: View {
                     if model.hasNoteDraft {
                         inheritanceCrossTabWarningIOS(
                             title: "Private Note won’t be included.",
-                            body: "Vaults hold either files or a note—not both. Encrypting here includes only your selected files and discards the unsaved note.",
+                            body: "A vault holds either files or a note. If you go on with files, your unsaved note is discarded.",
                             clearLabel: "Clear note"
                         ) {
                             model.clearNoteDraft()
@@ -505,7 +505,7 @@ struct CreateVaultView: View {
                         HStack(spacing: 10) {
                             ProgressView()
                                 .tint(Heirloom.emerald)
-                            Text("Inspecting selected files…")
+                            Text("Checking your files…")
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(Heirloom.muted)
                         }
@@ -539,7 +539,7 @@ struct CreateVaultView: View {
                         Button {
                             model.startSealing()
                         } label: {
-                            Label(isUpdate ? "Encrypt updated vault →" : "Encrypt vault & create keys →", systemImage: "lock.fill")
+                            Label(isUpdate ? "Lock updated vault →" : "Lock vault & make keys →", systemImage: "lock.fill")
                         }
                         .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
                         .disabled(!model.canSeal)
@@ -562,14 +562,14 @@ struct CreateVaultView: View {
                     if model.hasSelectedFiles {
                         inheritanceCrossTabWarningIOS(
                             title: "Selected files won’t be included.",
-                            body: "Vaults hold either a note or files—not both. Encrypting here includes only your Private Note.",
+                            body: "A vault holds either a note or files. Only your Private Note will be locked.",
                             clearLabel: "Clear files"
                         ) {
                             model.clearSelectedSources()
                         }
                     }
 
-                    Text("In-memory Private Note (never written to disk). Switching away from Baton Lock clears any unsaved draft.")
+                    Text("Your note is never saved unencrypted. If you leave Baton Lock before it’s locked, the note is cleared.")
                         .font(.system(size: 12))
                         .foregroundStyle(Heirloom.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -593,7 +593,7 @@ struct CreateVaultView: View {
                     Button {
                         model.startSealing()
                     } label: {
-                        Label(isUpdate ? "Encrypt updated vault →" : "Encrypt vault & create keys →", systemImage: "lock.fill")
+                        Label(isUpdate ? "Lock updated vault →" : "Lock vault & make keys →", systemImage: "lock.fill")
                     }
                     .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
                     .disabled(!model.canSeal)
@@ -649,7 +649,7 @@ struct CreateVaultView: View {
 
     private var sealingView: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Encrypting your vault offline…")
+            Text("Locking your vault…")
                 .font(Heirloom.serif(25, weight: .regular))
                 .foregroundStyle(Heirloom.ink)
             ProgressView(value: model.sealProgress)
@@ -673,10 +673,10 @@ struct CreateVaultView: View {
                     .font(.system(size: 11, weight: .bold))
                     .tracking(1.0)
                     .foregroundStyle(Heirloom.emerald)
-                Text("Upload your encrypted vault")
+                Text("Upload your locked vault")
                     .font(Heirloom.serif(27, weight: .regular))
                     .foregroundStyle(Heirloom.ink)
-                Text("Send your encrypted vault to the Baton Keys app for upload.")
+                Text("The Baton Keys app uploads it for you.")
                     .font(.system(size: 14.5))
                     .foregroundStyle(Heirloom.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -692,7 +692,7 @@ struct CreateVaultView: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Heirloom.ink)
                             .lineLimit(1)
-                        Text("\(Heirloom.formatBytes(model.encryptedArchiveSize)) · Encrypted offline")
+                        Text("\(Heirloom.formatBytes(model.encryptedArchiveSize)) · Locked on this device")
                             .font(.system(size: 12.5))
                             .foregroundStyle(Heirloom.muted)
                     }
@@ -715,7 +715,7 @@ struct CreateVaultView: View {
 
                 if let stageErr = model.stagingError {
                     HStack(alignment: .top, spacing: 8) {
-                        Text("Could not stage encrypted handoff: \(stageErr)")
+                        Text("Baton Lock couldn’t pass the vault to Baton Keys: \(stageErr)")
                             .font(.system(size: 12.5))
                             .foregroundStyle(Heirloom.crimson)
                         Spacer()
@@ -728,7 +728,7 @@ struct CreateVaultView: View {
                 }
 
                 if openKeysFallbackNote {
-                    Text("Baton Keys isn’t installed on this device—save the encrypted file to Files below and upload it at batonkeys.com.")
+                    Text("The Baton Keys app isn’t on this device. Save the locked vault to Files below, then upload it at batonkeys.com.")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Heirloom.brassInk)
                 }
@@ -752,14 +752,14 @@ struct CreateVaultView: View {
                 } label: {
                     Text(model.cards.isEmpty
                          ? "Already uploaded? Finish update →"
-                         : "Already uploaded? Next step: Distribute your keys →")
+                         : "Already uploaded? Send the keys →")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(Heirloom.emerald)
                         .multilineTextAlignment(.center)
                 }
                 .buttonStyle(.plain)
 
-                Button("Cancel this step & return to previous screen") {
+                Button("Cancel this step & go back") {
                     showReturnPreviousConfirm = true
                 }
                 .font(.system(size: 13, weight: .medium))
@@ -792,7 +792,7 @@ struct CreateVaultView: View {
                 Text("How to send keys safely")
                     .font(Heirloom.serif(26, weight: .regular))
                     .foregroundStyle(Heirloom.ink)
-                Text("\(Text("This is the most sensitive step.").fontWeight(.semibold).foregroundStyle(Heirloom.ink)) Your vault stays protected only if your keys are never stored together.")
+                Text("\(Text("This is the most sensitive step.").fontWeight(.semibold).foregroundStyle(Heirloom.ink)) Your vault is only safe if the keys are never kept together.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Heirloom.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -808,7 +808,7 @@ struct CreateVaultView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Heirloom.crimson)
                 }
-                Text("Email stores every Key PDF together in your \(Text("Sent").fontWeight(.semibold)) folder and on your provider’s servers—defeating key splitting. Never use a group chat either.")
+                Text("Every key would stay together in your \(Text("Sent").fontWeight(.semibold)) folder. Anyone who got into your email would have them all. Don’t use a group chat either.")
                     .font(.system(size: 13))
                     .foregroundStyle(Heirloom.ink.opacity(0.88))
                     .fixedSize(horizontal: false, vertical: true)
@@ -835,7 +835,7 @@ struct CreateVaultView: View {
                             .foregroundStyle(Heirloom.emerald)
                     }
                     .padding(.top, 1)
-                    Text("\(Text("Signal, WhatsApp, or blue-bubble iMessage:").fontWeight(.semibold)) Send one-to-one (never green-bubble threads) and \(Text("immediately delete it from your side").fontWeight(.semibold)) (choose “Delete for me”, not “Unsend”—and clear Messages’ \(Text("Recently Deleted").fontWeight(.semibold))).")
+                    Text("\(Text("A private chat (Signal, WhatsApp, or iMessage with blue bubbles):").fontWeight(.semibold)) Send each key to one person only, never to a chat with green bubbles, and \(Text("delete it from your side right away").fontWeight(.semibold)) (choose “Delete for me”, not “Unsend”). In Messages, also empty \(Text("Recently Deleted").fontWeight(.semibold)).")
                         .font(.system(size: 13))
                         .foregroundStyle(Heirloom.ink)
                         .fixedSize(horizontal: false, vertical: true)
@@ -851,7 +851,7 @@ struct CreateVaultView: View {
                             .foregroundStyle(Heirloom.emerald)
                     }
                     .padding(.top, 1)
-                    Text("\(Text("Print & post (or hand over):").fontWeight(.semibold)) Print directly from the Share sheet—no digital copy leaves your iPhone.")
+                    Text("\(Text("On paper, by post or by hand:").fontWeight(.semibold)) Print each key straight from Baton Lock.")
                         .font(.system(size: 13))
                         .foregroundStyle(Heirloom.ink)
                         .fixedSize(horizontal: false, vertical: true)
@@ -862,7 +862,7 @@ struct CreateVaultView: View {
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Heirloom.vellum))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
 
-            Text("When you tap Share on the next screen, pick Signal, WhatsApp, Messages, or Print—never Mail.")
+            Text("On the next screen, tap Share and choose Signal, WhatsApp, Messages or Print. Never choose Mail.")
                 .font(.system(size: 12))
                 .foregroundStyle(Heirloom.muted)
                 .multilineTextAlignment(.center)
@@ -874,7 +874,7 @@ struct CreateVaultView: View {
             }
             .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
 
-            Button("Discard remaining & start over") {
+            Button("Discard unsent keys & start over") {
                 showDiscardConfirm = true
             }
             .font(.system(size: 13, weight: .medium))
@@ -887,7 +887,7 @@ struct CreateVaultView: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("STEP 3 OF 3 · DISTRIBUTE KEYS")
+                    Text("STEP 3 OF 3 · SEND KEYS")
                         .font(.system(size: 11, weight: .bold))
                         .tracking(1.0)
                         .foregroundStyle(Heirloom.emerald)
@@ -943,7 +943,7 @@ struct CreateVaultView: View {
                             Text(card.holder.name)
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(Heirloom.ink)
-                            Text("Recovery key PDF")
+                            Text("Key PDF")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Heirloom.muted)
                         }
@@ -978,7 +978,7 @@ struct CreateVaultView: View {
                         .buttonStyle(VellumPillButtonStyle())
                     }
 
-                    Text("Send privately via Signal, WhatsApp, blue-bubble iMessage, or print—never Mail or green-bubble threads. Immediately delete from your side (and clear Messages’ Recently Deleted).")
+                    Text("Use Signal, WhatsApp, iMessage with blue bubbles, or print it. Never use Mail. Then delete it from your side, and from Recently Deleted in Messages.")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Heirloom.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -995,7 +995,7 @@ struct CreateVaultView: View {
                                             ? Heirloom.subtle.opacity(0.45)
                                             : (card.sentChecked ? Heirloom.emerald : Heirloom.subtle)
                                     )
-                                Text("I’ve sent or printed \(card.holder.name)’s key PDF.")
+                                Text("I sent or printed \(card.holder.name)’s key.")
                                     .font(.system(size: 14))
                                     .foregroundStyle(card.didExport ? Heirloom.ink : Heirloom.subtle)
                                     .multilineTextAlignment(.leading)
@@ -1016,12 +1016,12 @@ struct CreateVaultView: View {
                     Button {
                         model.clearActiveCardAndAdvance()
                     } label: {
-                        Text(remaining == 1 ? "Clear local copy & finish →" : "Clear local copy & next →")
+                        Text(remaining == 1 ? "Clear this copy & finish →" : "Clear this copy & next →")
                     }
                     .buttonStyle(EmeraldPillButtonStyle(fullWidth: true))
                     .disabled(!card.sentChecked)
 
-                    Text("Wipes \(card.holder.name)’s local PDF from this device.")
+                    Text("Deletes \(card.holder.name)’s Key PDF from this device.")
                         .font(.system(size: 12))
                         .foregroundStyle(Heirloom.subtle)
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -1032,13 +1032,13 @@ struct CreateVaultView: View {
             }
 
             HStack {
-                Button("Discard remaining & start over") {
+                Button("Discard unsent keys & start over") {
                     showDiscardConfirm = true
                 }
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Heirloom.crimson)
                 Spacer()
-                Button("← Review safety guide") {
+                Button("← How to send safely") {
                     model.distributionBriefingAcknowledged = false
                 }
                 .font(.system(size: 13, weight: .medium))
@@ -1068,14 +1068,14 @@ struct CreateVaultView: View {
                     .font(.system(size: 11, weight: .bold))
                     .tracking(1.0)
                     .foregroundStyle(Heirloom.emerald)
-                Text(isUpdate ? "Updated vault uploaded" : "All keys sent & cleared from this device")
+                Text(isUpdate ? "Updated vault uploaded" : "All keys are sent")
                     .font(Heirloom.serif(24, weight: .regular))
                     .foregroundStyle(Heirloom.ink)
                     .multilineTextAlignment(.center)
                 Text(
                     isUpdate
-                        ? "Your updated encrypted archive is in place and the temporary local copy has been wiped. Your existing trustees’ recovery keys continue to unlock it."
-                        : "You can safely close Baton Lock and return to Baton Keys to confirm your trustees received their keys and turn monitoring on."
+                        ? "Your updated vault is in place, and the copy on this device is deleted. Your trustees’ keys still open it."
+                        : "You can close Baton Lock now. Go back to Baton Keys to mark the keys as received and turn on check-ins."
                 )
                 .font(.system(size: 14))
                 .foregroundStyle(Heirloom.muted)
@@ -1119,7 +1119,7 @@ struct CreateVaultView: View {
 
                         Text(
                             m.mode == .update
-                                ? "This update encrypts to your existing vault’s public key. Your current trustees’ recovery keys continue to unlock it."
+                                ? "Your trustees’ keys will still open the updated vault."
                                 : model.openingRuleSummary
                         )
                             .font(.subheadline)

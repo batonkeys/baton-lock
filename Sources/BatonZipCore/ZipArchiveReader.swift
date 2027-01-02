@@ -10,15 +10,15 @@ public enum ZipReadError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .notAZip:
-            return "This file isn't a valid ZIP archive."
+            return "The contents of this vault can’t be read."
         case .unsupportedFormat(let reason):
-            return reason
+            return "Baton Lock can’t open what’s inside this vault. (\(reason))"
         case .corrupted(let reason):
-            return reason
+            return "What’s inside this vault is damaged. Try another copy of the vault. (\(reason))"
         case .unsafePath(let path):
-            return "Refused unsafe path inside archive: \(path)"
+            return "Stopped: this vault contains a file that tries to save itself somewhere else (\(path)). Nothing was opened."
         case .cancelled:
-            return "Extraction was cancelled."
+            return "Cancelled."
         }
     }
 }
@@ -116,7 +116,7 @@ public enum ZipArchiveReader {
         let fileSize = try fh.seekToEnd()
         let entries = try parseDirectory(fh: fh, fileSize: fileSize)
         let fileEntries = entries.filter { !$0.isDirectory }
-        guard !fileEntries.isEmpty else { throw ZipReadError.corrupted("This archive contains no files.") }
+        guard !fileEntries.isEmpty else { throw ZipReadError.corrupted("No files inside.") }
 
         // Validate every path BEFORE touching the filesystem (zip-slip protection).
         let baseCanonical = destinationURL.standardizedFileURL.path
@@ -313,7 +313,7 @@ public enum ZipArchiveReader {
         let fileSize = try fh.seekToEnd()
         let entries = try parseDirectory(fh: fh, fileSize: fileSize)
         let fileEntries = entries.filter { !$0.isDirectory }
-        guard !fileEntries.isEmpty else { throw ZipReadError.corrupted("This archive contains no files.") }
+        guard !fileEntries.isEmpty else { throw ZipReadError.corrupted("No files inside.") }
 
         let baseCanonical = destinationURL.standardizedFileURL.path
         for e in entries {

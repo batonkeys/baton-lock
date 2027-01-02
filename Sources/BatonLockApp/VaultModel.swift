@@ -19,9 +19,9 @@ enum WorkMode: Sendable {
 
     var verb: String {
         switch self {
-        case .creatingVault: return "Sealing vault & making keys"
-        case .updatingVault: return "Sealing updated vault"
-        case .unlocking: return "Decrypting & unlocking vault"
+        case .creatingVault: return "Locking the vault & making keys"
+        case .updatingVault: return "Locking the updated vault"
+        case .unlocking: return "Unlocking the vault"
         }
     }
 }
@@ -193,7 +193,7 @@ final class VaultModel {
     }
 
     var currentAppVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.9.1"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.9.2"
     }
 
     var inheritanceNoteByteCount: Int {
@@ -297,8 +297,8 @@ final class VaultModel {
         if personal.isActive {
             if personal.isSealing || personal.hasPendingKeys {
                 errorMessage = personal.isSealing
-                    ? "Wait for the current Personal Vault to finish sealing before switching modes."
-                    : "Save or clear your pending Personal Vault Key PDFs before switching modes."
+                    ? "Wait until your Personal Vault is locked. Then you can switch."
+                    : "Save or clear your Personal Vault’s Key PDFs first. Then you can switch."
                 return
             }
             personal.resetInputs()
@@ -319,8 +319,8 @@ final class VaultModel {
         }
         if isWorking || hasUndistributedKeys {
             errorMessage = isWorking
-                ? "Please wait for the current vault operation to finish before switching modes."
-                : "You still have undistributed Key PDFs open. Finish sharing or destroy them before switching modes."
+                ? "Baton Lock is still working on your vault. Wait until it’s done, then switch."
+                : "You still have Key PDFs that aren’t sent. Send or clear them first."
             return
         }
         if hasInheritanceNoteDraft {
@@ -531,8 +531,8 @@ final class VaultModel {
     func enableStandaloneCustomMode() {
         if isWorking || hasUndistributedKeys {
             errorMessage = isWorking
-                ? "Please wait for the current vault operation to finish first."
-                : "You still have undistributed Key PDFs open. Finish sharing or destroy them before switching modes."
+                ? "Baton Lock is still working on your vault. Please wait until it’s done."
+                : "You still have Key PDFs that aren’t sent. Send or clear them first."
             return
         }
         if hasInheritanceNoteDraft {
@@ -594,7 +594,7 @@ final class VaultModel {
         guard case .vaultCreatedDone(var result) = stage else {
             if let incomingSetId {
                 setError(
-                    "Baton Keys confirmed upload for Set \(incomingSetId), but no sealed vault is currently waiting in Baton Lock. If you closed Baton Lock after sealing, return to batonkeys.com to cancel that draft and start a fresh setup.",
+                    "Baton Keys says the vault for Set \(incomingSetId) is uploaded, but its keys are no longer in Baton Lock. If you closed Baton Lock after making them, go to batonkeys.com, cancel that draft and start again.",
                     action: .openBatonKeys
                 )
             }
@@ -602,7 +602,7 @@ final class VaultModel {
         }
         if let incomingSetId, incomingSetId != result.setId {
             setError(
-                "Upload confirmation is for Set \(incomingSetId), which doesn’t match the vault open here (Set \(result.setId)). Check that you uploaded the matching .zip.age file on batonkeys.com, or cancel and start over.",
+                "The uploaded vault is Set \(incomingSetId), but the vault open here is Set \(result.setId). Check that you uploaded the right vault file on batonkeys.com, or cancel and start over.",
                 action: .openBatonKeys
             )
             return
@@ -722,7 +722,7 @@ final class VaultModel {
     func printKeyPDF(_ url: URL) {
         guard let doc = PDFDocument(url: url),
               let op = doc.printOperation(for: .shared, scalingMode: .pageScaleToFit, autoRotate: true) else {
-            setError("Could not open the print dialog for \(url.lastPathComponent). You can still drag or share the Key PDF and print it from Preview.")
+            setError("Baton Lock couldn’t print \(url.lastPathComponent). You can drag or share the Key PDF and print it from Preview.")
             return
         }
         op.showsPrintPanel = true
@@ -757,7 +757,7 @@ final class VaultModel {
                 confirmUpload(setId: confirmedId)
             } else {
                 setError(
-                    "That Baton Keys confirmation link couldn’t be read. Return to batonkeys.com and click Open Step 4 in Baton Lock again.",
+                    "Baton Lock couldn’t read that link. Go back to batonkeys.com and click Open Step 4 in Baton Lock again.",
                     action: .openBatonKeys
                 )
             }
@@ -767,8 +767,8 @@ final class VaultModel {
         if let setupLink = urls.first(where: { $0.scheme?.lowercased() == "batonlock" }) {
             if isWorking || hasUndistributedKeys {
                 setError(isWorking
-                    ? "Please wait for the current vault operation to finish before starting another setup."
-                    : "You still have undistributed Key PDFs open. Finish sharing or destroy them before starting another setup.")
+                    ? "Baton Lock is still working on your vault. Please wait until it’s done."
+                    : "You still have Key PDFs that aren’t sent. Send or clear them first.")
                 NSApp.activate(ignoringOtherApps: true)
                 return
             }
@@ -800,8 +800,8 @@ final class VaultModel {
         guard !fileURLs.isEmpty else { return }
         if isWorking || hasUndistributedKeys {
             errorMessage = isWorking
-                ? "Please wait for the current vault operation to finish before dropping new files."
-                : "You still have undistributed Key PDFs open. Finish sharing or destroy them before dropping new files."
+                ? "Baton Lock is still working on your vault. Please wait until it’s done."
+                : "You still have Key PDFs that aren’t sent. Send or clear them first."
             return
         }
         errorMessage = nil
@@ -918,12 +918,12 @@ final class VaultModel {
     func chooseItemsToLock() {
         if isWorking || hasUndistributedKeys {
             errorMessage = isWorking
-                ? "Please wait for the current vault operation to finish first."
-                : "You still have undistributed Key PDFs open. Finish sharing or destroy them before starting a new vault."
+                ? "Baton Lock is still working on your vault. Please wait until it’s done."
+                : "You still have Key PDFs that aren’t sent. Send or clear them first."
             return
         }
         let panel = NSOpenPanel()
-        panel.title = isUpdateMode ? "Choose Updated Folder or Files" : "Choose Folder or Files to Seal"
+        panel.title = isUpdateMode ? "Choose Updated Folder or Files" : "Choose Folder or Files to Lock"
         panel.prompt = "Select"
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
@@ -939,13 +939,13 @@ final class VaultModel {
     func chooseSetupManifest() {
         if isWorking || hasUndistributedKeys {
             errorMessage = isWorking
-                ? "Please wait for the current vault operation to finish first."
-                : "You still have undistributed Key PDFs open. Finish sharing or destroy them before loading another setup."
+                ? "Baton Lock is still working on your vault. Please wait until it’s done."
+                : "You still have Key PDFs that aren’t sent. Send or clear them first."
             return
         }
         let panel = NSOpenPanel()
-        panel.title = "Choose .batonsetup File from Baton Keys"
-        panel.prompt = "Load"
+        panel.title = "Choose Your Setup File (.batonsetup)"
+        panel.prompt = "Open"
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
@@ -973,12 +973,12 @@ final class VaultModel {
     func chooseArchiveToUnlock() {
         if isWorking || hasUndistributedKeys {
             errorMessage = isWorking
-                ? "Please wait for the current vault operation to finish first."
-                : "You still have undistributed Key PDFs open. Finish sharing or destroy them before opening a vault."
+                ? "Baton Lock is still working on your vault. Please wait until it’s done."
+                : "You still have Key PDFs that aren’t sent. Send or clear them first."
             return
         }
         let panel = NSOpenPanel()
-        panel.title = "Open Encrypted Vault (.zip.age)"
+        panel.title = "Choose Locked Vault (name ends in .zip.age)"
         panel.prompt = "Open"
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -1004,12 +1004,12 @@ final class VaultModel {
     func chooseKeyFiles() {
         if isWorking || hasUndistributedKeys {
             errorMessage = isWorking
-                ? "Please wait for the current vault operation to finish first."
-                : "You still have undistributed Key PDFs open. Finish sharing or destroy them before unlocking another vault."
+                ? "Baton Lock is still working on your vault. Please wait until it’s done."
+                : "You still have Key PDFs that aren’t sent. Send or clear them first."
             return
         }
         let panel = NSOpenPanel()
-        panel.title = "Choose Recovery Key PDFs or Photos"
+        panel.title = "Choose Key PDFs or Photos"
         panel.prompt = "Add Keys"
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -1045,8 +1045,8 @@ final class VaultModel {
         guard canProceedWithInheritanceNote else { return }
         if isWorking || hasUndistributedKeys {
             errorMessage = isWorking
-                ? "Please wait for the current vault operation to finish first."
-                : "You still have undistributed Key PDFs open. Finish sharing or destroy them before starting a new vault."
+                ? "Baton Lock is still working on your vault. Please wait until it’s done."
+                : "You still have Key PDFs that aren’t sent. Send or clear them first."
             return
         }
         destroyAllEphemeralDirectories()
@@ -1064,7 +1064,7 @@ final class VaultModel {
               let publicKey = manifest.publicKey,
               AgeCrypto.isValidPublicKey(publicKey) else {
             setError(
-                "This update setup is missing a valid vault public key. Download a fresh update setup from batonkeys.com and try again.",
+                "This setup file isn’t complete. Go back to batonkeys.com, choose Update vault files, and try again.",
                 action: .openBatonKeys
             )
             return
@@ -1185,8 +1185,8 @@ final class VaultModel {
         }
 
         let panel = NSSavePanel()
-        panel.title = "Save Encrypted Vault (.zip.age)"
-        panel.prompt = "Seal & Make Keys"
+        panel.title = "Save Locked Vault"
+        panel.prompt = "Lock & Make Keys"
         panel.nameFieldStringValue = suggestedArchiveName(for: input)
         panel.allowedContentTypes = [.data]
         panel.canCreateDirectories = true
@@ -1210,7 +1210,7 @@ final class VaultModel {
         stage = .working(
             mode: .creatingVault,
             fraction: 0,
-            currentFile: input.isPrivateNote ? "Encrypting Private Note in memory…" : "Packing folder into standard .zip…",
+            currentFile: input.isPrivateNote ? "Locking your Private Note…" : "Packing your files…",
             filesDone: 0,
             totalFiles: totalFiles
         )
@@ -1261,7 +1261,7 @@ final class VaultModel {
                     var noteData = Data(noteText.utf8)
                     defer { AgeCrypto.zeroizeData(&noteData) }
                     guard !noteData.isEmpty, noteData.count <= BatonZipLimits.maxPrivateNoteBytes else {
-                        throw ZipWriteError.ioError("Private note must be between 1 byte and 256 KiB.")
+                        throw ZipWriteError.ioError("Your Private Note is empty or too long. It can be up to 256 KB.")
                     }
                     let cleanName = ZipArchiveWriter.sanitizeNoteFilename(noteFilename)
                     var plainZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: cleanName, data: noteData)])
@@ -1310,7 +1310,7 @@ final class VaultModel {
                         model.stage = .working(
                             mode: .creatingVault,
                             fraction: 0.60,
-                            currentFile: "Encrypting vault…",
+                            currentFile: "Locking the vault…",
                             filesDone: selection.items.count,
                             totalFiles: selection.items.count
                         )
@@ -1336,7 +1336,7 @@ final class VaultModel {
                                     model.stage = .working(
                                         mode: .creatingVault,
                                         fraction: 0.55 + frac * 0.30,
-                                        currentFile: "Encrypting vault…",
+                                        currentFile: "Locking the vault…",
                                         filesDone: selection.items.count,
                                         totalFiles: selection.items.count
                                     )
@@ -1357,7 +1357,7 @@ final class VaultModel {
                     model.stage = .working(
                         mode: .creatingVault,
                         fraction: 0.88,
-                        currentFile: "Self-testing recovery key quorums…",
+                        currentFile: "Testing that the keys open the vault…",
                         filesDone: totalFiles,
                         totalFiles: totalFiles
                     )
@@ -1379,7 +1379,7 @@ final class VaultModel {
                     model.stage = .working(
                         mode: .creatingVault,
                         fraction: 0.95,
-                        currentFile: "Generating ephemeral recovery key PDFs…",
+                        currentFile: "Making the Key PDFs…",
                         filesDone: totalFiles,
                         totalFiles: totalFiles
                     )
@@ -1400,7 +1400,7 @@ final class VaultModel {
                     )
                     let pdfURL = Self.uniqueFileURL(in: ephemeralDir, filename: k.pdfFilename)
                     guard fm.createFile(atPath: pdfURL.path, contents: pdfData, attributes: [.posixPermissions: 0o600]) else {
-                        throw ZipWriteError.ioError("Could not create ephemeral key PDF.")
+                        throw ZipWriteError.ioError("Baton Lock couldn’t make a Key PDF. Check that your Mac has free space, then try again.")
                     }
                     keyFiles.append(EphemeralKeyFile(
                         id: UUID(),
@@ -1474,8 +1474,8 @@ final class VaultModel {
         returnStageOnCancel: VaultStage
     ) {
         let panel = NSSavePanel()
-        panel.title = "Save Updated Vault (.zip.age)"
-        panel.prompt = "Seal Updated Vault"
+        panel.title = "Save Updated Vault"
+        panel.prompt = "Lock Vault"
         panel.nameFieldStringValue = suggestedArchiveName(for: input)
         panel.allowedContentTypes = [.data]
         panel.canCreateDirectories = true
@@ -1490,7 +1490,7 @@ final class VaultModel {
         stage = .working(
             mode: .updatingVault,
             fraction: 0,
-            currentFile: input.isPrivateNote ? "Encrypting updated Private Note in memory…" : "Packing updated folder into .zip…",
+            currentFile: input.isPrivateNote ? "Locking your Private Note…" : "Packing your files…",
             filesDone: 0,
             totalFiles: totalFiles
         )
@@ -1520,7 +1520,7 @@ final class VaultModel {
                     var noteData = Data(noteText.utf8)
                     defer { AgeCrypto.zeroizeData(&noteData) }
                     guard !noteData.isEmpty, noteData.count <= BatonZipLimits.maxPrivateNoteBytes else {
-                        throw ZipWriteError.ioError("Private note must be between 1 byte and 256 KiB.")
+                        throw ZipWriteError.ioError("Your Private Note is empty or too long. It can be up to 256 KB.")
                     }
                     let cleanName = ZipArchiveWriter.sanitizeNoteFilename(noteFilename)
                     var plainZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: cleanName, data: noteData)])
@@ -1584,7 +1584,7 @@ final class VaultModel {
                                     model.stage = .working(
                                         mode: .updatingVault,
                                         fraction: 0.60 + frac * 0.40,
-                                        currentFile: "Encrypting updated vault…",
+                                        currentFile: "Locking the vault…",
                                         filesDone: selection.items.count,
                                         totalFiles: selection.items.count
                                     )
@@ -1654,7 +1654,7 @@ final class VaultModel {
         case .secretKey:
             let compact = manualSecretKey.components(separatedBy: .whitespacesAndNewlines).joined().uppercased()
             guard let decoded = try? AgeCrypto.decodeSecretKey(compact) else {
-                setError("That doesn’t look like a valid decryption key (it should start with AGE-SECRET-KEY-PQ-1… or AGE-SECRET-KEY-1…). Double-check the characters or scan your trustees’ Key PDFs instead.")
+                setError("That isn’t a complete decryption key. It starts with AGE-SECRET-KEY. Check that you copied all of it, or add the Key PDFs instead.")
                 return
             }
             secretBytes = decoded
@@ -1714,7 +1714,7 @@ final class VaultModel {
         stage = .working(
             mode: .unlocking,
             fraction: 0,
-            currentFile: "Decrypting vault…",
+            currentFile: "Unlocking the vault…",
             filesDone: 0,
             totalFiles: 1
         )
@@ -1748,7 +1748,7 @@ final class VaultModel {
                                 model.stage = .working(
                                     mode: .unlocking,
                                     fraction: frac * 0.50,
-                                    currentFile: "Decrypting vault…",
+                                    currentFile: "Unlocking the vault…",
                                     filesDone: 0,
                                     totalFiles: 1
                                 )
