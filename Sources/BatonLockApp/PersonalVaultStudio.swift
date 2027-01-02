@@ -461,8 +461,62 @@ final class PersonalVaultModel {
     }
 
     func printAllKeys(session: PersonalVaultSession) {
+        let combined = PDFDocument()
         for rec in session.keyFiles {
-            printKey(rec, session: session)
+            guard let url = pdfURL(for: rec, session: session),
+                  let doc = PDFDocument(url: url) else {
+                errorMessage = "Could not read \(rec.filename) for printing."
+                return
+            }
+            for pageIndex in 0..<doc.pageCount {
+                if let page = doc.page(at: pageIndex) {
+                    combined.insert(page, at: combined.pageCount)
+                }
+            }
+        }
+        guard combined.pageCount > 0,
+              let op = combined.printOperation(for: .shared, scalingMode: .pageScaleToFit, autoRotate: true) else {
+            errorMessage = "Could not open print dialog for these keys."
+            return
+        }
+        op.showsPrintPanel = true
+        op.showsProgressPanel = true
+        if op.run() {
+            markAllKeysSaved()
+        }
+    }
+
+    func saveAllKeyCopies(session: PersonalVaultSession) {
+        let panel = NSOpenPanel()
+        panel.title = "Choose Folder to Save All \(session.totalKeys) Key PDFs"
+        panel.prompt = "Save All PDFs"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let folderURL = panel.url else { return }
+
+        let scoped = folderURL.startAccessingSecurityScopedResource()
+        defer { if scoped { folderURL.stopAccessingSecurityScopedResource() } }
+
+        var savedURLs: [URL] = []
+        do {
+            for rec in session.keyFiles {
+                guard let src = pdfURL(for: rec, session: session) else {
+                    throw ZipWriteError.ioError("Missing local PDF for \(rec.filename).")
+                }
+                let dst = folderURL.appendingPathComponent(rec.filename)
+                let pdfBytes = try Data(contentsOf: src)
+                try pdfBytes.write(to: dst, options: .atomic)
+                savedURLs.append(dst)
+            }
+            markAllKeysSaved()
+            errorMessage = nil
+            if !savedURLs.isEmpty {
+                NSWorkspace.shared.activateFileViewerSelecting(savedURLs)
+            }
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -579,6 +633,15 @@ final class PersonalVaultModel {
         guard case .exportKeys(var session, let archiveURL) = stage,
               let idx = session.keyFiles.firstIndex(where: { $0.id == id }) else { return }
         session.keyFiles[idx].savedOrPrinted = true
+        persistSession(session)
+        stage = .exportKeys(session, archiveURL: archiveURL)
+    }
+
+    private func markAllKeysSaved() {
+        guard case .exportKeys(var session, let archiveURL) = stage else { return }
+        for i in session.keyFiles.indices {
+            session.keyFiles[i].savedOrPrinted = true
+        }
         persistSession(session)
         stage = .exportKeys(session, archiveURL: archiveURL)
     }
@@ -1233,93 +1296,100 @@ struct PersonalVaultStudioView: View {
     }
 
     private func exportKeysView(session: PersonalVaultSession, archiveURL: URL?) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("VAULT ENCRYPTED · SET \(session.setId)")
-                            .font(.system(size: 10, weight: .semibold))
-                            .tracking(1.0)
-                            .foregroundStyle(Heirloom.emerald)
-                        Text(session.vaultName)
-                            .font(Heirloom.serif(19, weight: .semibold))
-                            .foregroundStyle(Heirloom.ink)
-                        Text("Verified \(session.testedGroups) combinations (\(session.threshold) of \(session.totalKeys) unlock). Save or print each key below, then clear local copies.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Heirloom.muted)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("VAULT ENCRYPTED · SET \(session.setId)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(1.0)
+                        .foregroundStyle(Heirloom.emerald)
+                    Text(session.vaultName)
+                        .font(Heirloom.serif(19, weight: .semibold))
+                        .foregroundStyle(Heirloom.ink)
+                    Text("Verified \(session.testedGroups) combinations (\(session.threshold) of \(session.totalKeys) unlock). Save or print each key below, then clear local copies.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Heirloom.muted)
+                }
+                Spacer()
+                if let url = archiveURL {
+                    Button("Reveal .zip.age") {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
                     }
-                    Spacer()
-                    if let url = archiveURL {
-                        Button("Reveal .zip.age") {
-                            NSWorkspace.shared.activateFileViewerSelecting([url])
-                        }
-                        .buttonStyle(VellumPillButtonStyle())
-                    }
+                    .buttonStyle(VellumPillButtonStyle())
                 }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Heirloom.emeraldSoft))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Heirloom.emeraldLine, lineWidth: 1))
-
-                ForEach(session.keyFiles) { rec in
-                    HStack(spacing: 10) {
-                        Button {
-                            model.toggleKeySaved(rec.id)
-                        } label: {
-                            Image(systemName: rec.savedOrPrinted ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(rec.savedOrPrinted ? Heirloom.emerald : Heirloom.subtle)
-                                .font(.system(size: 16))
-                        }
-                        .buttonStyle(.plain)
-
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Key \(rec.keyIndex) of \(session.totalKeys) · \(rec.label)")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(Heirloom.ink)
-                            Text(rec.filename)
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundStyle(Heirloom.subtle)
-                                .lineLimit(1)
-                        }
-                        Spacer()
-                        Button("Print") { model.printKey(rec, session: session) }
-                            .buttonStyle(VellumPillButtonStyle())
-                        Button("Save PDF…") { model.saveKeyCopy(rec, session: session) }
-                            .buttonStyle(VellumPillButtonStyle())
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Heirloom.parchment))
-                }
-
-                HStack(spacing: 10) {
-                    Button("Print All Keys") { model.printAllKeys(session: session) }
-                        .buttonStyle(VellumPillButtonStyle())
-                    Button("Save Update Receipt (.batonsetup)…") { model.saveReceiptFile(session: session) }
-                        .buttonStyle(VellumPillButtonStyle())
-                }
-
-                DisclosureGroup("Vault public key & digest (non-secret)", isExpanded: $model.showPublicKey) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Public key: \(session.publicKey)")
-                            .font(.system(size: 10, design: .monospaced))
-                            .textSelection(.enabled)
-                        Text("SHA-256: \(session.ciphertextSha256) (\(session.ciphertextSize) bytes)")
-                            .font(.system(size: 10, design: .monospaced))
-                            .textSelection(.enabled)
-                    }
-                    .padding(.top, 4)
-                }
-                .font(.system(size: 11.5))
-                .foregroundStyle(Heirloom.muted)
-
-                Button {
-                    model.showClearConfirm = true
-                } label: {
-                    Text("Clear Local Copies & Finish")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(EmeraldPillButtonStyle())
             }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Heirloom.emeraldSoft))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Heirloom.emeraldLine, lineWidth: 1))
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(session.keyFiles) { rec in
+                        HStack(spacing: 10) {
+                            Button {
+                                model.toggleKeySaved(rec.id)
+                            } label: {
+                                Image(systemName: rec.savedOrPrinted ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(rec.savedOrPrinted ? Heirloom.emerald : Heirloom.subtle)
+                                    .font(.system(size: 16))
+                            }
+                            .buttonStyle(.plain)
+
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Key \(rec.keyIndex) of \(session.totalKeys) · \(rec.label)")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(Heirloom.ink)
+                                Text(rec.filename)
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(Heirloom.subtle)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Button("Print") { model.printKey(rec, session: session) }
+                                .buttonStyle(VellumPillButtonStyle())
+                            Button("Save PDF…") { model.saveKeyCopy(rec, session: session) }
+                                .buttonStyle(VellumPillButtonStyle())
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Heirloom.parchment))
+                    }
+
+                    HStack(spacing: 8) {
+                        Button("Print All Keys") { model.printAllKeys(session: session) }
+                            .buttonStyle(VellumPillButtonStyle())
+                        Button("Save All PDFs…") { model.saveAllKeyCopies(session: session) }
+                            .buttonStyle(VellumPillButtonStyle())
+                        Spacer(minLength: 0)
+                        Button("Save Receipt…") { model.saveReceiptFile(session: session) }
+                            .buttonStyle(VellumPillButtonStyle())
+                    }
+
+                    DisclosureGroup("Vault public key & digest (non-secret)", isExpanded: $model.showPublicKey) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Public key: \(session.publicKey)")
+                                .font(.system(size: 10, design: .monospaced))
+                                .textSelection(.enabled)
+                            Text("SHA-256: \(session.ciphertextSha256) (\(session.ciphertextSize) bytes)")
+                                .font(.system(size: 10, design: .monospaced))
+                                .textSelection(.enabled)
+                        }
+                        .padding(.top, 4)
+                    }
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Heirloom.muted)
+                }
+                .padding(.trailing, 2)
+            }
+            .frame(maxHeight: .infinity)
+
+            Button {
+                model.showClearConfirm = true
+            } label: {
+                Text("Clear Local Copies & Finish")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(EmeraldPillButtonStyle())
         }
     }
 
