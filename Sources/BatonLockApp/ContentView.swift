@@ -9,6 +9,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var showInheritanceInfo = false
     @State private var showPersonalInfo = false
+    @State private var noteRevealed = false
 
     var body: some View {
         ZStack {
@@ -1154,8 +1155,8 @@ struct ContentView: View {
                     Button {
                         model.startUnlocking()
                     } label: {
-                        Label("Unlock to Folder…", systemImage: "lock.open.fill")
-                            .frame(minWidth: 170)
+                        Label("Unlock Vault", systemImage: "lock.open.fill")
+                            .frame(minWidth: 150)
                     }
                     .buttonStyle(EmeraldPillButtonStyle())
                     .disabled(!model.canUnlockArchive)
@@ -1279,8 +1280,8 @@ struct ContentView: View {
                             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Heirloom.vellum))
                     } else {
                         Text(hasArchive
-                             ? "Click \"Unlock to Folder…\" to decrypt directly without exposing or copying the decryption key."
-                             : "Attach your .zip.age vault below to unlock directly, or click \"Reveal decryption key\" to copy it.")
+                             ? "Click “Unlock Vault” to decrypt directly without exposing or copying the decryption key."
+                             : "Attach your .zip.age vault below to unlock directly, or click “Reveal decryption key” to copy it.")
                             .font(.system(size: 11.5))
                             .foregroundStyle(Heirloom.muted)
                     }
@@ -1967,18 +1968,62 @@ struct ContentView: View {
                         .foregroundStyle(Heirloom.ink)
                 }
                 Spacer()
-                Text("\(note.byteCount) B")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(Heirloom.subtle)
+                HStack(spacing: 10) {
+                    Text("\(note.byteCount) B")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Heirloom.subtle)
+                    if noteRevealed {
+                        Button {
+                            noteRevealed = false
+                        } label: {
+                            Label("Hide", systemImage: "eye.slash")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .buttonStyle(VellumPillButtonStyle())
+                    }
+                }
             }
 
-            ScrollView {
-                Text(note.text)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(Heirloom.ink)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
+            Group {
+                if noteRevealed {
+                    ScrollView {
+                        Text(note.text)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(Heirloom.ink)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                    }
+                } else {
+                    VStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(Heirloom.emeraldSoft)
+                                .frame(width: 52, height: 52)
+                            Image(systemName: "eye.slash.fill")
+                                .font(.system(size: 20, weight: .medium))
+                                .foregroundStyle(Heirloom.emerald)
+                        }
+                        VStack(spacing: 4) {
+                            Text("Private note hidden")
+                                .font(Heirloom.serif(17, weight: .semibold))
+                                .foregroundStyle(Heirloom.ink)
+                            Text("Make sure nobody can see your screen before revealing.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Heirloom.muted)
+                                .multilineTextAlignment(.center)
+                        }
+                        Button {
+                            noteRevealed = true
+                        } label: {
+                            Label("Reveal Note", systemImage: "eye")
+                        }
+                        .buttonStyle(VellumPillButtonStyle())
+                        .padding(.top, 2)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(20)
+                }
             }
             .background(RoundedRectangle(cornerRadius: 10).fill(Heirloom.parchment))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Heirloom.emeraldLine, lineWidth: 1))
@@ -1990,10 +2035,17 @@ struct ContentView: View {
                 .buttonStyle(VellumPillButtonStyle())
                 Spacer()
                 Button("Close & Wipe from Memory") {
+                    noteRevealed = false
                     model.reset()
                 }
                 .buttonStyle(EmeraldPillButtonStyle())
             }
+        }
+        .onAppear {
+            noteRevealed = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            noteRevealed = false
         }
     }
 

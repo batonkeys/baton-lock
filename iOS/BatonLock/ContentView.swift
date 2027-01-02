@@ -34,6 +34,7 @@ struct ContentView: View {
     @State private var shareItem: FileItemPayload?
     @State private var exportItem: FileItemPayload?
     @State private var copiedRecently = false
+    @State private var noteRevealed = false
     @State private var isPreparingZip = false
     @State private var copyResetTask: Task<Void, Never>?
     @State private var savedToast: String?
@@ -771,25 +772,63 @@ struct ContentView: View {
     private func unlockedNoteExperience(_ note: InMemoryNote) -> some View {
         ZStack {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("UNLOCKED IN MEMORY · ZERO FILES WRITTEN")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .tracking(1.0)
-                        .foregroundStyle(Heirloom.emerald)
-                    Text(note.filename)
-                        .font(Heirloom.serif(22, weight: .regular))
-                        .foregroundStyle(Heirloom.ink)
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("UNLOCKED IN MEMORY · ZERO FILES WRITTEN")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .tracking(1.0)
+                            .foregroundStyle(Heirloom.emerald)
+                        Text(note.filename)
+                            .font(Heirloom.serif(22, weight: .regular))
+                            .foregroundStyle(Heirloom.ink)
+                    }
+                    Spacer()
+                    if noteRevealed {
+                        Button {
+                            noteRevealed = false
+                        } label: {
+                            Label("Hide", systemImage: "eye.slash")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Heirloom.emerald)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
 
-                ScrollView {
-                    Text(note.text)
-                        .font(.system(size: 13.5, design: .monospaced))
-                        .foregroundStyle(Heirloom.ink)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
+                Group {
+                    if noteRevealed {
+                        ScrollView {
+                            Text(note.text)
+                                .font(.system(size: 13.5, design: .monospaced))
+                                .foregroundStyle(Heirloom.ink)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                        }
+                        .frame(minHeight: 160, maxHeight: 320)
+                    } else {
+                        VStack(spacing: 12) {
+                            Image(systemName: "eye.slash.fill")
+                                .font(.system(size: 24))
+                                .foregroundStyle(Heirloom.emerald)
+                            Text("Private note hidden")
+                                .font(Heirloom.serif(18, weight: .semibold))
+                                .foregroundStyle(Heirloom.ink)
+                            Text("Make sure nobody can see your screen before revealing.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Heirloom.muted)
+                                .multilineTextAlignment(.center)
+                            Button {
+                                noteRevealed = true
+                            } label: {
+                                Label("Reveal Note", systemImage: "eye")
+                            }
+                            .buttonStyle(VellumPillButtonStyle())
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 180)
+                        .padding(16)
+                    }
                 }
-                .frame(minHeight: 160, maxHeight: 320)
                 .background(RoundedRectangle(cornerRadius: 12).fill(Heirloom.parchment))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Heirloom.emeraldLine, lineWidth: 1))
 
@@ -805,6 +844,7 @@ struct ContentView: View {
                 .buttonStyle(VellumPillButtonStyle(fullWidth: true))
 
                 Button {
+                    noteRevealed = false
                     unlockModel.clearAll()
                 } label: {
                     Text("Close & Wipe from Memory")
@@ -830,7 +870,13 @@ struct ContentView: View {
                     )
             }
         }
+        .onAppear {
+            noteRevealed = false
+        }
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                noteRevealed = false
+            }
             if phase == .background {
                 unlockModel.wipeUnlockedFiles()
             }
