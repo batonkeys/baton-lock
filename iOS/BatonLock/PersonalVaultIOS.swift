@@ -732,7 +732,7 @@ struct PersonalVaultIOSView: View {
                     Text("What is the vault receipt?")
                         .font(Heirloom.serif(22, weight: .semibold))
                         .foregroundStyle(Heirloom.ink)
-                    Text("A small extra file (.batonsetup) that describes your vault. It holds no keys and none of your files, so it can’t open anything. Use it to add this vault to batonkeys.com. Or open it later in Baton Lock for Mac to change what’s in the vault without printing new keys.")
+                    Text("A small extra file (.batonsetup) that describes your vault. It can’t open the vault, and it holds none of your files. Use it to add this vault to batonkeys.com. Or open it later in Baton Lock for Mac to change what’s in the vault without printing new keys.")
                         .font(.system(size: 15))
                         .foregroundStyle(Heirloom.muted)
                         .fixedSize(horizontal: false, vertical: true)

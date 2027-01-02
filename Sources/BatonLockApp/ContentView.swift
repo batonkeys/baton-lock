@@ -140,7 +140,7 @@ struct ContentView: View {
                 .foregroundStyle(Heirloom.muted)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("Baton Lock never uses your clipboard. The temporary Key PDFs it makes are overwritten and deleted when you clear them.")
+            Text("Baton Lock never copies anything to your clipboard by itself. The Key PDFs it keeps are overwritten and deleted when you clear them. Copies you saved elsewhere stay there.")
                 .font(.system(size: 12))
                 .foregroundStyle(Heirloom.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1628,14 +1628,16 @@ struct ContentView: View {
             if !result.uploadConfirmed {
                 // SCREEN 4: STEP 3 OF 4 — Handoff to batonkeys.com
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("STEP 3 OF 4 · ON BATONKEYS.COM")
+                    Text(model.standaloneCustomMode ? "STEP 3 OF 4 · KEEP THE VAULT SAFE" : "STEP 3 OF 4 · ON BATONKEYS.COM")
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(1.0)
                         .foregroundStyle(Heirloom.brass)
-                    Text("Upload your locked vault")
+                    Text(model.standaloneCustomMode ? "Keep your locked vault" : "Upload your locked vault")
                         .font(Heirloom.serif(20, weight: .semibold))
                         .foregroundStyle(Heirloom.ink)
-                    Text("Drag the vault below into Step 3 on batonkeys.com.")
+                    Text(model.standaloneCustomMode
+                        ? "This vault isn’t stored with Baton Keys. Keep two copies in different places, and tell your trustees where they are."
+                        : "Drag the vault below into Step 3 on batonkeys.com.")
                         .font(.system(size: 12.5))
                         .foregroundStyle(Heirloom.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1662,10 +1664,12 @@ struct ContentView: View {
                 }
 
                 // Primary web handoff button
-                Button("Return to batonkeys.com to upload →") {
-                    model.openBatonKeysUpload(setId: result.setId, publicKey: result.publicKey)
+                if !model.standaloneCustomMode {
+                    Button("Return to batonkeys.com to upload →") {
+                        model.openBatonKeysUpload(setId: result.setId, publicKey: result.publicKey)
+                    }
+                    .buttonStyle(EmeraldPillButtonStyle())
                 }
-                .buttonStyle(EmeraldPillButtonStyle())
 
                 // Unboxed keep-open note underneath
                 HStack(alignment: .top, spacing: 8) {
@@ -1673,7 +1677,7 @@ struct ContentView: View {
                         .fill(Heirloom.brassSolid)
                         .frame(width: 7, height: 7)
                         .padding(.top, 5)
-                    Text("\(Text("Keep Baton Lock open.").fontWeight(.semibold).foregroundStyle(Heirloom.ink)) After the upload, you come back here to send the keys.")
+                    Text("\(Text("Keep Baton Lock open.").fontWeight(.semibold).foregroundStyle(Heirloom.ink)) \(model.standaloneCustomMode ? "Next, you send the keys from here." : "After the upload, you come back here to send the keys.")")
                         .font(.system(size: 12))
                         .foregroundStyle(Heirloom.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1691,11 +1695,11 @@ struct ContentView: View {
 
                     Spacer()
 
-                    Button("Upload done → Continue to Step 4") {
+                    Button(model.standaloneCustomMode ? "Continue to Step 4 →" : "Upload done → Continue to Step 4") {
                         model.confirmUpload()
                     }
                     .buttonStyle(EmeraldSoftPillButtonStyle())
-                    .help("Use this if batonkeys.com says the upload is done but didn’t bring you back here")
+                    .help(model.standaloneCustomMode ? "Send the keys to your trustees" : "Use this if batonkeys.com says the upload is done but didn’t bring you back here")
                 }
             } else if !model.distributionBriefingAcknowledged {
                 // SCREEN 5A: STEP 4 OF 4 — Pre-distribution security interstitial

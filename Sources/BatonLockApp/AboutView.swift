@@ -61,7 +61,7 @@ struct AboutView: View {
                     specRow(
                         icon: "flame.fill",
                         title: "Nothing secret left behind",
-                        detail: "Decryption keys stay in memory and never go to the clipboard. Key PDFs stay in the app’s own folder, outside iCloud, and are overwritten and deleted when you clear them."
+                        detail: "Decryption keys stay in memory, and Baton Lock never copies them by itself. Key PDFs stay in the app’s own folder until you clear them. Then they’re overwritten and deleted. Copies you saved elsewhere stay there."
                     )
                 }
                 .padding(14)

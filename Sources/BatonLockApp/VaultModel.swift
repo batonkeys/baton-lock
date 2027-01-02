@@ -1199,6 +1199,7 @@ final class VaultModel {
         let backupRaw = (setupManifest?.backupContactName ?? backupContactName).trimmingCharacters(in: .whitespacesAndNewlines)
         let backup: String? = backupRaw.isEmpty ? nil : backupRaw
         let holders = activeHolders
+        let linkedToBatonKeys = setupManifest != nil
         let totalFiles = input.fileCount
 
         let ephemeralDir = FileManager.default.temporaryDirectory
@@ -1396,7 +1397,8 @@ final class VaultModel {
                         backupContactName: backup,
                         payload: k.payload,
                         holderCircle: k.holder.circle,
-                        holderEmail: k.holder.email
+                        holderEmail: k.holder.email,
+                        linkedToBatonKeys: linkedToBatonKeys
                     )
                     let pdfURL = Self.uniqueFileURL(in: ephemeralDir, filename: k.pdfFilename)
                     guard fm.createFile(atPath: pdfURL.path, contents: pdfData, attributes: [.posixPermissions: 0o600]) else {

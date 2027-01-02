@@ -1,6 +1,6 @@
 # Offline unlocking page (`batonkeys-offline-recovery.html`)
 
-An HTML file you can save and open in a normal browser. With enough keys and a copy of the vault, it opens the vault without the internet.
+An HTML file you can save and open in a normal browser. With enough keys and a copy of the vault, it opens the vault without the internet. For a vault over 500 MB, use Baton Lock.
 
 This directory has its complete source and a build script without dependencies. The result is **`batonkeys-offline-recovery.html`**, the same file published at [batonkeys.com/recovery](https://batonkeys.com/recovery).
 

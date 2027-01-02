@@ -1417,7 +1417,7 @@ struct PersonalVaultStudioView: View {
                                     Text("What is the vault receipt?")
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(Heirloom.ink)
-                                    Text("A small extra file (.batonsetup) that describes your vault. It holds no keys and none of your files, so it can’t open anything. Use it to add this vault to batonkeys.com. Or drop it here later to change what’s in the vault without printing new keys.")
+                                    Text("A small extra file (.batonsetup) that describes your vault. It can’t open the vault, and it holds none of your files. Use it to add this vault to batonkeys.com. Or drop it here later to change what’s in the vault without printing new keys.")
                                         .font(.system(size: 12))
                                         .foregroundStyle(Heirloom.muted)
                                         .lineSpacing(3)

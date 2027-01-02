@@ -94,7 +94,7 @@ struct ContentView: View {
         }
         .sheet(item: $saveKeyTarget) { item in
             SaveKeyLabelSheet(payload: item.payload, setId: item.setId, wallet: wallet) {
-                savedToast = "Key saved on this device, protected by Face ID."
+                savedToast = "Key saved on this device. Only you can unlock it."
             }
             .presentationDetents([.medium])
         }
@@ -701,7 +701,7 @@ struct ContentView: View {
                         Text("Opening on a computer instead?")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Heirloom.ink)
-                        Text("Copy the decryption key for Baton Lock for Mac or the offline unlocking page")
+                        Text("Add the same keys in Baton Lock for Mac or the offline unlocking page")
                             .font(.system(size: 12.5))
                             .foregroundStyle(Heirloom.muted)
                     }

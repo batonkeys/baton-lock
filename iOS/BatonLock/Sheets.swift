@@ -290,7 +290,7 @@ struct SaveKeyLabelSheet: View {
             ZStack {
                 Heirloom.parchment.ignoresSafeArea()
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Give this key a name you’ll recognize, such as “Key from Elena”. It’s saved on this device and protected by Face ID. Keep the PDF or the paper key too.")
+                    Text("Give this key a name you’ll recognize, such as “Key from Elena”. It’s saved on this device, protected by Face ID, Touch ID or your passcode. Keep the PDF or the paper key too.")
                         .font(.system(size: 14))
                         .foregroundStyle(Heirloom.muted)
 
@@ -354,7 +354,7 @@ struct TrustSheet: View {
                                 Text("Always offline")
                                     .font(Heirloom.serif(22, weight: .medium))
                                     .foregroundStyle(Heirloom.ink)
-                                Text("Nothing is ever sent from this app")
+                                Text("Your keys and files stay here unless you share them")
                                     .font(.system(size: 13.5))
                                     .foregroundStyle(Heirloom.emerald)
                             }
@@ -373,12 +373,12 @@ struct TrustSheet: View {
                         trustRow(
                             icon: "doc.on.clipboard",
                             title: "The clipboard is cleared",
-                            body: "Baton Lock copies the decryption key only when you tap Copy. Your device then clears it after 2 minutes."
+                            body: "Baton Lock copies the decryption key only when you tap Copy. It can only be pasted on this device, and it’s cleared after 2 minutes. Never send that key in a message."
                         )
                         trustRow(
                             icon: "trash.slash.fill",
                             title: "Temporary files are deleted",
-                            body: "Unlocked files stay in Baton Lock until you clear them or open the app again. Then they’re overwritten and deleted. Keys you haven’t sent stay until you clear them. Neither goes into your iCloud Backup."
+                            body: "Unlocked files stay in Baton Lock until you clear them or restart the app. Then they’re overwritten and deleted. Keys you haven’t sent stay until you clear them. Neither goes into your iCloud Backup."
                         )
                     }
                     .padding(20)

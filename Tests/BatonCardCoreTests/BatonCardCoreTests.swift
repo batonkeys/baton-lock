@@ -569,7 +569,7 @@ struct BatonCardCoreTests {
         let pageText = page.string ?? ""
         #expect(!pageText.localizedCaseInsensitiveContains("has died"))
         #expect(!pageText.localizedCaseInsensitiveContains("checks in quietly"))
-        #expect(pageText.contains("500 MB"))
+        #expect(pageText.replacingOccurrences(of: "\n", with: " ").contains("500 MB"))
         #expect(pageText.contains("PERSONAL VAULT KEY"))
     }
 

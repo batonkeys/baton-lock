@@ -14,7 +14,7 @@ What you can count on:
 - **No single key opens a vault.** Each key is a PDF with a QR code that you can print.
 - **Everything happens on your Mac.** Your files are locked there and the keys are made there. macOS itself blocks Baton Lock from going online.
 - **You can change what’s in a vault later.** The keys stay the same.
-- **It works without us.** With enough keys and a copy of the vault, Baton Lock opens it, even if batonkeys.com is gone. So does the offline unlocking page, an HTML file that opens in a normal browser. It’s included with every [release](https://github.com/batonkeys/baton-lock/releases/latest) as `batonkeys-offline-recovery.html`.
+- **It works without us.** With enough keys and a copy of the vault, Baton Lock opens it, even if batonkeys.com is gone. So does the offline unlocking page, an HTML file that opens in a normal browser, for vaults up to 500 MB. It’s included with every [release](https://github.com/batonkeys/baton-lock/releases/latest) as `batonkeys-offline-recovery.html`.
 
 Do you have a key from someone? Start at [batonkeys.com/recovery](https://batonkeys.com/recovery).
 
