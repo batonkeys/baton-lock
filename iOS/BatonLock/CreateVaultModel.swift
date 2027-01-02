@@ -207,7 +207,7 @@ final class CreateVaultModel: ObservableObject {
             sealTask = nil
             isSealing = false
             stage = .readyToSeal
-            errorMessage = "Sealing was cancelled and your unsaved Private Note was cleared when Baton Lock moved to the background."
+            errorMessage = "You left Baton Lock before your Private Note was locked, so the note was cleared. Please write it again."
         }
     }
 
@@ -263,7 +263,7 @@ final class CreateVaultModel: ObservableObject {
 
     func requestLoadManifest(_ m: BatonSetupManifest) {
         guard !m.isPersonal else {
-            errorMessage = "Personal Vault setup files must be opened in Personal Vault mode."
+            errorMessage = "This setup file is for a Personal Vault. Choose Personal Vault first, then open it."
             return
         }
         if hasUnsentCards && (stage == .handoffUpload || stage == .sendKeys) {
@@ -285,7 +285,7 @@ final class CreateVaultModel: ObservableObject {
 
     func loadManifest(_ m: BatonSetupManifest) {
         guard !m.isPersonal else {
-            errorMessage = "Personal Vault setup files must be opened in Personal Vault mode."
+            errorMessage = "This setup file is for a Personal Vault. Choose Personal Vault first, then open it."
             return
         }
         discardAndReset()
@@ -296,7 +296,7 @@ final class CreateVaultModel: ObservableObject {
 
     func importSetupFile(at url: URL) {
         guard url.isFileURL else {
-            errorMessage = "Only local setup files can be opened offline."
+            errorMessage = "Baton Lock can only open setup files that are saved on this device."
             return
         }
         let scoped = url.startAccessingSecurityScopedResource()
@@ -355,16 +355,16 @@ final class CreateVaultModel: ObservableObject {
         if nsErr.domain == NSCocoaErrorDomain {
             switch nsErr.code {
             case NSFileReadNoPermissionError:
-                return "Baton Lock doesn’t have permission to read one of those files. Try picking the folder again from Files."
+                return "Baton Lock isn’t allowed to read one of those files. Choose the folder again in Files."
             case NSFileReadNoSuchFileError, NSFileNoSuchFileError:
-                return "One of the selected files could not be found. If it lives in iCloud Drive, wait for it to finish downloading in Files and try again."
+                return "One of the files is missing. If it’s in iCloud Drive, download it in Files first, then try again."
             case NSUserCancelledError:
-                return "File selection was cancelled."
+                return "Cancelled."
             default:
                 break
             }
         }
-        return "Could not read the selected files. If they are stored in iCloud Drive, ensure they are downloaded in Files and try again."
+        return "Baton Lock couldn’t read those files. If they’re in iCloud Drive, download them in Files first, then try again."
     }
 
     // MARK: - Picking files/folders
@@ -435,7 +435,7 @@ final class CreateVaultModel: ObservableObject {
         isSealing = true
         stage = .sealing
         sealProgress = 0.02
-        sealDetail = chosenMode == .privateNote ? "Encrypting Private Note in memory…" : "Preparing files…"
+        sealDetail = chosenMode == .privateNote ? "Locking your Private Note…" : "Preparing files…"
 
         // Clean any prior abandoned session directory before starting a fresh seal.
         if let oldDir = sessionDir {
@@ -472,7 +472,7 @@ final class CreateVaultModel: ObservableObject {
                     guard model.activeOperationId == opId else { return }
                     model.isSealing = false
                     model.stage = .readyToSeal
-                    model.errorMessage = "Invalid archive filename."
+                    model.errorMessage = "Baton Lock couldn’t name the vault file. Please start again."
                 }
                 return
             }
@@ -503,12 +503,12 @@ final class CreateVaultModel: ObservableObject {
                     var noteData = Data(noteCopy.utf8)
                     defer { AgeCrypto.zeroizeData(&noteData) }
                     guard !noteData.isEmpty, noteData.count <= BatonZipLimits.maxPrivateNoteBytes else {
-                        throw ZipWriteError.ioError("Private note must be between 1 byte and 256 KiB.")
+                        throw ZipWriteError.ioError("Your Private Note is empty or too long. It can be up to 256 KB.")
                     }
                     await MainActor.run {
                         guard model.activeOperationId == opId else { return }
                         model.sealProgress = 0.45
-                        model.sealDetail = "Encrypting Private Note offline…"
+                        model.sealDetail = "Locking your Private Note…"
                     }
                     var plainZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: cleanNoteName, data: noteData)])
                     defer { AgeCrypto.zeroizeData(&plainZip) }
@@ -561,7 +561,7 @@ final class CreateVaultModel: ObservableObject {
                     await MainActor.run {
                         guard model.activeOperationId == opId else { return }
                         model.sealProgress = 0.48
-                        model.sealDetail = "Encrypting vault offline…"
+                        model.sealDetail = "Locking the vault…"
                     }
 
                     try AgeCrypto.encryptFile(
@@ -587,7 +587,7 @@ final class CreateVaultModel: ObservableObject {
                     await MainActor.run {
                         guard model.activeOperationId == opId else { return }
                         model.sealProgress = 0.82
-                        model.sealDetail = "Verifying keys & creating PDFs…"
+                        model.sealDetail = "Testing the keys and making the PDFs…"
                     }
 
                     let verifiedSet = try BatonKeyGenerator.generateKeySet(
@@ -624,10 +624,10 @@ final class CreateVaultModel: ObservableObject {
                         let storageRelPath = "\(holderFolderName)/\(displayName)"
                         let pdfURL = holderFolderURL.appendingPathComponent(displayName)
                         guard pdfURL.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL == dir.standardizedFileURL else {
-                            throw CardError.badFormat("Invalid trustee PDF path.")
+                            throw CardError.badFormat("Baton Lock couldn’t make a Key PDF. Please start again.")
                         }
                         guard !fm.fileExists(atPath: pdfURL.path) else {
-                            throw CardError.badFormat("Duplicate trustee PDF destination for \(genKey.holder.name).")
+                            throw CardError.badFormat("Baton Lock couldn’t make the Key PDF for \(genKey.holder.name). Please start again.")
                         }
                         try pdfData.write(to: pdfURL, options: [.atomic, .completeFileProtection])
                         builtCards.append(GeneratedTrusteeCard(
@@ -805,7 +805,7 @@ final class CreateVaultModel: ObservableObject {
         guard activeCardIndex >= 0, activeCardIndex < cards.count else { return }
         let card = cards[activeCardIndex]
         guard let url = pdfURL(for: card) else {
-            errorMessage = "Could not locate \(card.holder.name)’s local PDF copy."
+            errorMessage = "Baton Lock can’t find \(card.holder.name)’s Key PDF."
             return
         }
 
@@ -819,7 +819,7 @@ final class CreateVaultModel: ObservableObject {
                 }
             }
         } catch {
-            errorMessage = "Could not securely remove \(card.holder.name)’s PDF copy: \(error.localizedDescription)"
+            errorMessage = "Baton Lock couldn’t delete \(card.holder.name)’s Key PDF: \(error.localizedDescription)"
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return
         }

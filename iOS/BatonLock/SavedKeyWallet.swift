@@ -28,15 +28,15 @@ enum SavedKeyWalletError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .authenticationUnavailable:
-            return "Set up Face ID, Touch ID, or a device passcode in iOS Settings before saving or opening keys on this device."
+            return "To save keys here, first set up Face ID, Touch ID or a passcode in Settings."
         case .authenticationFailed:
-            return "Could not verify Face ID or device passcode."
+            return "Face ID or your passcode wasn’t confirmed. Please try again."
         case .keychainError(let st):
-            return "Could not access device Keychain (code \(st))."
+            return "Baton Lock couldn’t reach your saved keys. Please try again. (code \(st))"
         case .corruptedMetadata:
-            return "Saved key list could not be read cleanly. Existing keys were left untouched."
+            return "Baton Lock couldn’t read your saved keys. They haven’t been changed. Restart Baton Lock and try again."
         case .invalidPayload:
-            return "That recovery key could not be validated."
+            return "That key isn’t right. Check it and try again."
         }
     }
 }
@@ -79,7 +79,7 @@ final class SavedKeyWallet: ObservableObject {
         }
         let ok = try await context.evaluatePolicy(
             .deviceOwnerAuthentication,
-            localizedReason: "Unlock your saved Baton Keys recovery key."
+            localizedReason: "Use your saved key."
         )
         guard ok else { throw SavedKeyWalletError.authenticationFailed }
 

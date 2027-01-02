@@ -127,7 +127,7 @@ final class UnlockModel: ObservableObject {
             triggerHaptic(.success)
             return .added(sharesAdded: 1, totalHave: 1, needed: 1, unlocked: true)
         } catch {
-            let msg = "That doesn’t look like a valid decryption key (it should start with AGE-SECRET-KEY-PQ-1… or AGE-SECRET-KEY-1…). Double-check that the entire key was copied."
+            let msg = "That isn’t a complete decryption key. It starts with AGE-SECRET-KEY. Check that you copied all of it."
             statusBanner = (true, msg)
             triggerHaptic(.error)
             return .error(msg)
@@ -153,7 +153,7 @@ final class UnlockModel: ObservableObject {
         let newIndices = decoded.shares.map { $0[$0.count - 1] }.sorted()
 
         if scannedKeys.contains(where: { $0.payload == normalized || $0.shareIndices == newIndices }) {
-            statusBanner = (false, "That recovery key is already added.")
+            statusBanner = (false, "You already added this key.")
             triggerHaptic(.warning)
             return .duplicate
         }
@@ -212,7 +212,7 @@ final class UnlockModel: ObservableObject {
                 }
             }
             if addedCount == 0 && statusBanner == nil {
-                statusBanner = (false, "All keys in \(url.lastPathComponent) were already added.")
+                statusBanner = (false, "You already added the keys in \(url.lastPathComponent).")
             }
         } catch {
             statusBanner = (true, error.localizedDescription)
@@ -222,7 +222,7 @@ final class UnlockModel: ObservableObject {
 
     func importKeyImage(_ image: UIImage, sourceLabel: String = "Photo") {
         guard let cgImage = image.cgImage else {
-            statusBanner = (true, "Could not read that image.")
+            statusBanner = (true, "Baton Lock couldn’t open that photo.")
             triggerHaptic(.error)
             return
         }
@@ -232,7 +232,7 @@ final class UnlockModel: ObservableObject {
             return (try? BatonCardPayload.decodeCard(norm)) != nil ? norm : nil
         }
         guard !valid.isEmpty else {
-            statusBanner = (true, "No Baton Keys QR code was found in that photo.")
+            statusBanner = (true, "Baton Lock didn’t find a key in that photo. Take a sharper one, or type the key.")
             triggerHaptic(.error)
             return
         }
@@ -281,7 +281,7 @@ final class UnlockModel: ObservableObject {
 
     func loadHandoffArchive(setId: String, handoffId: String) {
         guard let loaded = HandoffStore.loadUnlockHandoff(setId: setId, expectedHandoffId: handoffId) else {
-            statusBanner = (true, "Could not find the encrypted vault handed off from Baton Keys. Try “Test unlock in Baton Lock” again.")
+            statusBanner = (true, "The vault from Baton Keys didn’t arrive. Go back and tap “Test unlock in Baton Lock” again.")
             triggerHaptic(.error)
             return
         }
@@ -317,7 +317,7 @@ final class UnlockModel: ObservableObject {
             let info = try AgeCrypto.inspectEncryptedFile(at: localURL)
             guard info.fileSize == loaded.meta.fileSize else {
                 try? FileManager.default.removeItem(at: tempDir)
-                statusBanner = (true, "The handed-off vault file size didn’t match its transfer record. Try “Test unlock in Baton Lock” again.")
+                statusBanner = (true, "The vault from Baton Keys isn’t complete. Go back and tap “Test unlock in Baton Lock” again.")
                 triggerHaptic(.error)
                 return
             }
@@ -342,19 +342,19 @@ final class UnlockModel: ObservableObject {
             archiveSummary = AgeVaultSummary(url: localURL, fileSize: info.fileSize, recipientCount: info.recipientCount)
             wipeUnlockedFiles()
             if let prev = clearedPreviousSet {
-                statusBanner = (false, "Loaded vault Set \(setId) and cleared previous keys from Set \(prev). Scan or import recovery keys for Set \(setId).")
+                statusBanner = (false, "This vault is Set \(setId), so the keys from Set \(prev) were removed. Add keys from Set \(setId).")
             } else {
                 statusBanner = (
                     false,
                     isUnlocked
-                        ? "Encrypted vault loaded (Set \(setId)). Tap Open files below."
-                        : "Encrypted vault loaded (Set \(setId)). Scan or import your trustees’ recovery keys to unlock it."
+                        ? "The vault is here (Set \(setId)). Tap Open the vault below."
+                        : "The vault is here (Set \(setId)). Add keys to open it."
                 )
             }
             triggerHaptic(.success)
         } catch {
             try? FileManager.default.removeItem(at: tempDir)
-            statusBanner = (true, "That handed-off file doesn’t look like an encrypted Baton Keys vault. \(error.localizedDescription)")
+            statusBanner = (true, "The file from Baton Keys can’t be opened. \(error.localizedDescription)")
             triggerHaptic(.error)
         }
     }
@@ -372,7 +372,7 @@ final class UnlockModel: ObservableObject {
             triggerHaptic(.light)
         } catch {
             if newScoped { url.stopAccessingSecurityScopedResource() }
-            statusBanner = (true, "That file doesn’t look like an encrypted Baton Keys vault. \(error.localizedDescription)")
+            statusBanner = (true, "That file can’t be opened. \(error.localizedDescription)")
             triggerHaptic(.error)
         }
     }
@@ -384,7 +384,7 @@ final class UnlockModel: ObservableObject {
         wipeUnlockedFiles()
         isExtracting = true
         extractProgress = 0
-        extractCurrentFile = "Decrypting vault…"
+        extractCurrentFile = "Unlocking the vault…"
         statusBanner = nil
 
         let opId = UUID()
@@ -464,7 +464,7 @@ final class UnlockModel: ObservableObject {
                             Task { @MainActor in
                                 guard model.activeUnlockSessionId == opId else { return }
                                 model.extractProgress = frac * 0.5
-                                model.extractCurrentFile = "Decrypting vault…"
+                                model.extractCurrentFile = "Unlocking the vault…"
                             }
                         }
                     }

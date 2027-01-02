@@ -8,8 +8,8 @@ public enum RawDeflateError: Error, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .initFailed, .streamFailed: return "Compression engine error."
-        case .truncatedStream: return "Compressed data ended unexpectedly."
+        case .initFailed, .streamFailed: return "Baton Lock couldn’t pack or unpack the files. Please try again."
+        case .truncatedStream: return "This vault file isn’t complete. Download it again, or try another copy."
         }
     }
 }

@@ -183,8 +183,8 @@ final class PersonalVaultModel {
     func startStandalone() {
         if isSealing || hasPendingKeys {
             errorMessage = isSealing
-                ? "Wait for the current Personal Vault to finish sealing."
-                : "You still have unsaved Personal Vault Key PDFs. Save or clear them before starting another vault."
+                ? "Wait until this Personal Vault is locked."
+                : "You still have Key PDFs that aren’t saved. Save or clear them first."
             isActive = true
             return
         }
@@ -204,8 +204,8 @@ final class PersonalVaultModel {
         guard manifest.vaultKind == .personal else { return }
         if isSealing || hasPendingKeys {
             errorMessage = isSealing
-                ? "Wait for the current Personal Vault to finish sealing."
-                : "You still have unsaved Personal Vault Key PDFs. Save or clear them before loading another setup."
+                ? "Wait until this Personal Vault is locked."
+                : "You still have Key PDFs that aren’t saved. Save or clear them first."
             isActive = true
             return
         }
@@ -293,8 +293,8 @@ final class PersonalVaultModel {
         let slug = KeyCardPDF.nameSlug(name)
 
         let panel = NSSavePanel()
-        panel.title = "Save Encrypted Personal Vault (.zip.age)"
-        panel.prompt = "Encrypt & Make Keys"
+        panel.title = "Save Locked Personal Vault"
+        panel.prompt = "Lock & Make Keys"
         panel.nameFieldStringValue = "\(slug)-\(setId).zip.age"
         panel.allowedContentTypes = [.data]
         panel.canCreateDirectories = true
@@ -313,12 +313,12 @@ final class PersonalVaultModel {
 
         let sessionId = UUID().uuidString
         guard let sessionDir = Self.sessionDirectory(for: sessionId) else {
-            errorMessage = "Could not create protected local session directory."
+            errorMessage = "Baton Lock couldn’t make a safe place for the keys on this Mac. Check that your Mac has free space, then try again."
             return
         }
 
         errorMessage = nil
-        stage = .sealing("Encrypting vault and self-testing \(n)-of-\(m) keys…")
+        stage = .sealing("Locking the vault and testing the keys…")
         let model = self
 
         activeTask = Task.detached(priority: .userInitiated) {
@@ -353,7 +353,7 @@ final class PersonalVaultModel {
                     var noteData = Data(noteCopy.utf8)
                     defer { AgeCrypto.zeroizeData(&noteData) }
                     guard noteData.count <= BatonZipLimits.maxPrivateNoteBytes else {
-                        throw ZipWriteError.ioError("Private note exceeds the 256 KiB limit.")
+                        throw ZipWriteError.ioError("Your Private Note is too long. It can be up to 256 KB.")
                     }
                     var plainZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: noteName, data: noteData)])
                     defer { AgeCrypto.zeroizeData(&plainZip) }
@@ -401,7 +401,7 @@ final class PersonalVaultModel {
                     )
                     let pdfURL = sessionDir.appendingPathComponent(k.pdfFilename)
                     guard fm.createFile(atPath: pdfURL.path, contents: pdfData, attributes: [.posixPermissions: 0o600]) else {
-                        throw ZipWriteError.ioError("Could not write key PDF \(k.pdfFilename).")
+                        throw ZipWriteError.ioError("Baton Lock couldn’t make \(k.pdfFilename). Check that your Mac has free space, then try again.")
                     }
                     Self.excludeFromBackup(pdfURL)
                     keyRecords.append(PersonalKeyFileRecord(
@@ -470,7 +470,7 @@ final class PersonalVaultModel {
         guard let url = pdfURL(for: record, session: session),
               let doc = PDFDocument(url: url),
               let op = doc.printOperation(for: .shared, scalingMode: .pageScaleToFit, autoRotate: true) else {
-            errorMessage = "Could not open print dialog for \(record.filename)."
+            errorMessage = "Baton Lock couldn’t print \(record.filename). You can save the PDF and print it from Preview."
             return
         }
         op.showsPrintPanel = true
@@ -485,7 +485,7 @@ final class PersonalVaultModel {
         for rec in session.keyFiles {
             guard let url = pdfURL(for: rec, session: session),
                   let doc = PDFDocument(url: url) else {
-                errorMessage = "Could not read \(rec.filename) for printing."
+                errorMessage = "Baton Lock couldn’t print \(rec.filename). You can save the PDF and print it from Preview."
                 return
             }
             for pageIndex in 0..<doc.pageCount {
@@ -496,7 +496,7 @@ final class PersonalVaultModel {
         }
         guard combined.pageCount > 0,
               let op = combined.printOperation(for: .shared, scalingMode: .pageScaleToFit, autoRotate: true) else {
-            errorMessage = "Could not open print dialog for these keys."
+            errorMessage = "Baton Lock couldn’t print these keys. You can save the PDFs and print them from Preview."
             return
         }
         op.showsPrintPanel = true
@@ -523,7 +523,7 @@ final class PersonalVaultModel {
         do {
             for rec in session.keyFiles {
                 guard let src = pdfURL(for: rec, session: session) else {
-                    throw ZipWriteError.ioError("Missing local PDF for \(rec.filename).")
+                    throw ZipWriteError.ioError("Baton Lock can’t find \(rec.filename).")
                 }
                 let dst = folderURL.appendingPathComponent(rec.filename)
                 let pdfBytes = try Data(contentsOf: src)
@@ -584,7 +584,7 @@ final class PersonalVaultModel {
             sealingEvidence: evidence
         )
         let panel = NSSavePanel()
-        panel.title = "Save Updated Personal Vault Receipt"
+        panel.title = "Save Updated Vault Receipt"
         panel.nameFieldStringValue = "\(KeyCardPDF.nameSlug(vaultName))-\(setId)-update.batonsetup"
         panel.allowedContentTypes = [.data]
         if panel.runModal() == .OK, let dst = panel.url {
@@ -621,7 +621,7 @@ final class PersonalVaultModel {
             sealingEvidence: evidence
         )
         let panel = NSSavePanel()
-        panel.title = "Save Personal Vault Update & Import Receipt"
+        panel.title = "Save Vault Receipt"
         panel.nameFieldStringValue = "\(KeyCardPDF.nameSlug(session.vaultName))-\(session.setId).batonsetup"
         panel.allowedContentTypes = [.data]
         if panel.runModal() == .OK, let dst = panel.url {
@@ -680,7 +680,7 @@ final class PersonalVaultModel {
             errorMessage = nil
         } else {
             updateVerifiedPublicKey = nil
-            errorMessage = "That 128-bit Update check code does not match Set \(manifest.setId)’s public key. Check the printed Key PDF or verify with \(manifest.threshold ?? 2) keys instead."
+            errorMessage = "That update check code doesn’t belong to Set \(manifest.setId). Check the code printed on your key, or use \(manifest.threshold ?? 2) keys instead."
         }
     }
 
@@ -697,13 +697,13 @@ final class PersonalVaultModel {
             updateFingerprintInput = "DMS4FP/\(found.setId)/\(found.fingerprint)"
             verifyUpdateWithPrintedFingerprint(manifest: manifest)
         } catch {
-            errorMessage = "Could not find a 128-bit Update check code in \(url.lastPathComponent). You can type the 26-character code from your printed PDF or verify using \(manifest.threshold ?? 2) keys."
+            errorMessage = "Baton Lock didn’t find an update check code in \(url.lastPathComponent). Type the code printed on your key, or use \(manifest.threshold ?? 2) keys instead."
         }
     }
 
     func chooseKeysForQuorumVerification(manifest: BatonSetupManifest) {
         let panel = NSOpenPanel()
-        panel.title = "Choose \(manifest.threshold ?? 2) Existing Recovery Key PDFs"
+        panel.title = "Choose \(manifest.threshold ?? 2) of Your Key PDFs"
         panel.allowedContentTypes = [.pdf, .png, .jpeg, .heic]
         panel.allowsMultipleSelection = true
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
@@ -724,7 +724,7 @@ final class PersonalVaultModel {
         }
         updateScannedKeys = payloads
         if rejectedWrongSet && payloads.isEmpty {
-            errorMessage = "That key belongs to a different vault (expected set \(manifest.setId))."
+            errorMessage = "That key belongs to a different vault. This vault’s keys say Set \(manifest.setId)."
             return
         }
         do {
@@ -743,18 +743,18 @@ final class PersonalVaultModel {
 
     func sealVerifiedUpdate(manifest: BatonSetupManifest) {
         guard let verifiedPK = updateVerifiedPublicKey else {
-            errorMessage = "Verify the vault’s public key before sealing an update."
+            errorMessage = "Check your keys in step 1 first."
             return
         }
         if !updateReplaceConfirmed {
-            errorMessage = "Confirm that sealing replaces all previous contents inside the vault."
+            errorMessage = "Tick the box to confirm that the new contents replace the old ones."
             return
         }
 
         let slug = KeyCardPDF.nameSlug(manifest.vaultName ?? "Personal Vault")
         let panel = NSSavePanel()
-        panel.title = "Save Updated Personal Vault (.zip.age)"
-        panel.prompt = "Seal Updated Vault"
+        panel.title = "Save Updated Personal Vault"
+        panel.prompt = "Lock Vault"
         // Never overwrite sole local archive in place: include date suffix by default
         panel.nameFieldStringValue = "\(slug)-\(manifest.setId)-\(Self.todayISO()).zip.age"
         panel.allowedContentTypes = [.data]
@@ -769,7 +769,7 @@ final class PersonalVaultModel {
         let vName = manifest.vaultName ?? "Personal Vault"
 
         errorMessage = nil
-        stage = .sealing("Sealing updated Personal Vault…")
+        stage = .sealing("Locking the updated vault…")
         let model = self
 
         activeTask = Task.detached(priority: .userInitiated) {
@@ -790,7 +790,7 @@ final class PersonalVaultModel {
                     var noteData = Data(noteCopy.utf8)
                     defer { AgeCrypto.zeroizeData(&noteData) }
                     guard !noteData.isEmpty, noteData.count <= BatonZipLimits.maxPrivateNoteBytes else {
-                        throw ZipWriteError.ioError("Private note must be between 1 byte and 256 KiB.")
+                        throw ZipWriteError.ioError("Your Private Note is empty or too long. It can be up to 256 KB.")
                     }
                     var plainZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: noteName, data: noteData)])
                     defer { AgeCrypto.zeroizeData(&plainZip) }
@@ -874,7 +874,7 @@ final class PersonalVaultModel {
 
     private nonisolated static func writeSessionMetadata(_ session: PersonalVaultSession) throws {
         guard let metaURL = Self.activeMetaURL else {
-            throw ZipWriteError.ioError("Could not locate local session storage.")
+            throw ZipWriteError.ioError("Baton Lock couldn’t find its storage folder on this Mac.")
         }
         let data = try JSONEncoder().encode(session)
         try data.write(to: metaURL, options: .atomic)
@@ -1028,14 +1028,14 @@ struct PersonalVaultStudioView: View {
                 updateDoneView(setId: setId, vaultName: name, archiveURL: url, size: size, sha256: sha)
             }
         }
-        .alert("Clear local Key PDFs?", isPresented: $model.showClearConfirm) {
+        .alert("Clear the Key PDFs?", isPresented: $model.showClearConfirm) {
             Button("Keep Working", role: .cancel) {}
-            Button("Clear Local Copies & Finish", role: .destructive) {
+            Button("Clear Key PDFs & Finish", role: .destructive) {
                 model.clearSessionAndFinish()
                 onClose()
             }
         } message: {
-            Text("This permanently overwrites and deletes the temporary Key PDFs from Baton Lock. Confirm you have printed or saved recoverable copies of all keys first.")
+            Text("This deletes the Key PDFs from Baton Lock for good. First make sure you have printed or saved every key.")
         }
     }
 
@@ -1072,12 +1072,12 @@ struct PersonalVaultStudioView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .tracking(1.0)
                     .foregroundStyle(Heirloom.brass)
-                Text("Configure your vault & keys")
+                Text("Name your vault and choose its keys")
                     .font(Heirloom.serif(19, weight: .semibold))
                     .foregroundStyle(Heirloom.ink)
             }
 
-            Text("Any \(model.threshold) of \(model.totalKeys) keys will unlock this vault. No check-ins or trustees—keep a copy of the encrypted .zip.age file alongside your distributed keys.")
+            Text("You need \(model.threshold == model.totalKeys ? "all \(model.totalKeys) keys" : "any \(model.threshold) of the \(model.totalKeys) keys") and the locked vault file to open this vault. Keep the keys in different places, and keep a copy of the vault file too.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Heirloom.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1089,18 +1089,18 @@ struct PersonalVaultStudioView: View {
                             .font(.system(size: 9.5, weight: .semibold))
                             .tracking(0.8)
                             .foregroundStyle(Heirloom.subtle)
-                        TextField("e.g., Bitcoin Cold Storage", text: $model.vaultName)
+                        TextField("For example: Family papers", text: $model.vaultName)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 12.5))
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 12) {
-                            Text("Unlock rule")
+                            Text("Keys needed to open it")
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(Heirloom.ink)
                             Spacer()
-                            Picker("Unlock rule", selection: Binding(
+                            Picker("Keys needed to open it", selection: Binding(
                                 get: { model.rulePreset },
                                 set: { model.selectRulePreset($0) }
                             )) {
@@ -1115,9 +1115,9 @@ struct PersonalVaultStudioView: View {
 
                         if model.rulePreset == .custom {
                             HStack(spacing: 16) {
-                                Stepper("Keys needed (n): \(model.threshold)", value: $model.threshold, in: 2...model.totalKeys)
+                                Stepper("Keys needed: \(model.threshold)", value: $model.threshold, in: 2...model.totalKeys)
                                     .font(.system(size: 12, weight: .medium))
-                                Stepper("Total keys (m): \(model.totalKeys)", value: $model.totalKeys, in: 2...BatonKeyGenerator.maxPersonalKeys)
+                                Stepper("Keys in total: \(model.totalKeys)", value: $model.totalKeys, in: 2...BatonKeyGenerator.maxPersonalKeys)
                                     .font(.system(size: 12, weight: .medium))
                                     .onChange(of: model.totalKeys) { _, _ in model.syncKeyLabelsCount() }
                             }
@@ -1130,7 +1130,7 @@ struct PersonalVaultStudioView: View {
                         if model.threshold == model.totalKeys {
                             HStack(spacing: 8) {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Heirloom.brass)
-                                Text("All \(model.totalKeys) keys will be required to unlock this vault. Losing even one key permanently locks it.")
+                                Text("You will need all \(model.totalKeys) keys. If you lose even one, nobody can open this vault again.")
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(Heirloom.brassInk)
                             }
@@ -1142,7 +1142,7 @@ struct PersonalVaultStudioView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("OPTIONAL KEY LABELS (PRINTED ONLY ON EACH KEY’S PDF)")
+                        Text("KEY LABELS (OPTIONAL, PRINTED ON THE KEY)")
                             .font(.system(size: 9.5, weight: .semibold))
                             .tracking(0.8)
                             .foregroundStyle(Heirloom.subtle)
@@ -1152,7 +1152,7 @@ struct PersonalVaultStudioView: View {
                                     .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                                     .foregroundStyle(Heirloom.muted)
                                     .frame(width: 44, alignment: .leading)
-                                TextField("e.g., Home Safe, Bank Box, Parents’ House", text: Binding(
+                                TextField("For example: Home safe, Bank box", text: Binding(
                                     get: { i < model.keyLabels.count ? model.keyLabels[i] : "" },
                                     set: { val in
                                         model.syncKeyLabelsCount()
@@ -1174,7 +1174,7 @@ struct PersonalVaultStudioView: View {
                 model.configureStep = 2
             } label: {
                 HStack(spacing: 6) {
-                    Text("Next: Add contents")
+                    Text("Next: Add files or a note")
                     Image(systemName: "arrow.right")
                         .font(.system(size: 11.5, weight: .semibold))
                 }
@@ -1218,7 +1218,7 @@ struct PersonalVaultStudioView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .tracking(1.0)
                     .foregroundStyle(Heirloom.brass)
-                Text("Add vault contents")
+                Text("Add files or a note")
                     .font(Heirloom.serif(19, weight: .semibold))
                     .foregroundStyle(Heirloom.ink)
             }
@@ -1234,7 +1234,7 @@ struct PersonalVaultStudioView: View {
                 if model.selectedFiles != nil {
                     personalCrossTabWarning(
                         title: "Selected files won’t be included.",
-                        body: "Vaults hold either a note or files—not both. Sealing here encrypts only your Private Note.",
+                        body: "A vault holds either a note or files. Only your Private Note will be locked.",
                         clearLabel: "Clear files"
                     ) {
                         model.clearSelectedFiles()
@@ -1242,7 +1242,7 @@ struct PersonalVaultStudioView: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("In-memory Private Note (never written to disk by Baton Lock)")
+                        Text("Private Note · never saved unencrypted")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(Heirloom.ink)
                         Spacer()
@@ -1255,7 +1255,7 @@ struct PersonalVaultStudioView: View {
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Heirloom.parchment))
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
                     HStack(spacing: 8) {
-                        Text("Filename inside vault:")
+                        Text("File name in the vault:")
                             .font(.system(size: 11))
                             .foregroundStyle(Heirloom.muted)
                         TextField("secret-note.txt", text: $model.noteFilename)
@@ -1270,7 +1270,7 @@ struct PersonalVaultStudioView: View {
                 if model.hasNoteDraft {
                     personalCrossTabWarning(
                         title: "Private Note won’t be included.",
-                        body: "Vaults hold either files or a note—not both. Sealing here encrypts only your selected files and discards the unsaved note.",
+                        body: "A vault holds either files or a note. If you go on with files, your unsaved note is discarded.",
                         clearLabel: "Clear note"
                     ) {
                         model.clearNoteDraft()
@@ -1326,7 +1326,7 @@ struct PersonalVaultStudioView: View {
             Button {
                 model.startSealingNewVault()
             } label: {
-                Label("Encrypt & Make \(model.totalKeys) Keys…", systemImage: "lock.shield.fill")
+                Label("Lock Vault & Make \(model.totalKeys) Keys…", systemImage: "lock.shield.fill")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(EmeraldPillButtonStyle())
@@ -1338,20 +1338,20 @@ struct PersonalVaultStudioView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("VAULT ENCRYPTED · SET \(session.setId)")
+                    Text("VAULT LOCKED · SET \(session.setId)")
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(1.0)
                         .foregroundStyle(Heirloom.emerald)
                     Text(session.vaultName)
                         .font(Heirloom.serif(19, weight: .semibold))
                         .foregroundStyle(Heirloom.ink)
-                    Text("Verified \(session.testedGroups) combinations (\(session.threshold) of \(session.totalKeys) unlock). Save or print each key below, then clear local copies.")
+                    Text("The keys are tested and they work: \(session.threshold == session.totalKeys ? "you need all \(session.totalKeys)" : "any \(session.threshold) of \(session.totalKeys) open the vault"). Print or save each key, then clear them here.")
                         .font(.system(size: 12))
                         .foregroundStyle(Heirloom.muted)
                 }
                 Spacer()
                 if let url = archiveURL {
-                    Button("Reveal .zip.age") {
+                    Button("Show Vault File") {
                         NSWorkspace.shared.activateFileViewerSelecting([url])
                     }
                     .buttonStyle(VellumPillButtonStyle())
@@ -1417,7 +1417,7 @@ struct PersonalVaultStudioView: View {
                                     Text("What is the vault receipt?")
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(Heirloom.ink)
-                                    Text("An optional, non-secret metadata file (.batonsetup) with no keys or vault contents. Use it to host and monitor this vault on batonkeys.com (redundant storage and automatic integrity checks), or drop it back into Baton Lock later to update your vault’s contents without printing new keys.")
+                                    Text("A small extra file (.batonsetup) that describes your vault. It can’t open the vault, and it holds none of your files. Use it to add this vault to batonkeys.com. Or drop it here later to change what’s in the vault without printing new keys.")
                                         .font(.system(size: 12))
                                         .foregroundStyle(Heirloom.muted)
                                         .lineSpacing(3)
@@ -1430,7 +1430,7 @@ struct PersonalVaultStudioView: View {
                         }
                     }
 
-                    DisclosureGroup("Vault public key & digest (non-secret)", isExpanded: $model.showPublicKey) {
+                    DisclosureGroup("Technical details (not secret)", isExpanded: $model.showPublicKey) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Public key: \(session.publicKey)")
                                 .font(.system(size: 10, design: .monospaced))
@@ -1452,7 +1452,7 @@ struct PersonalVaultStudioView: View {
             Button {
                 model.showClearConfirm = true
             } label: {
-                Text("Clear Local Copies & Finish")
+                Text("Clear Key PDFs & Finish")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(EmeraldPillButtonStyle())
@@ -1483,27 +1483,27 @@ struct PersonalVaultStudioView: View {
 
                 // Step 1: Independent 128-bit or quorum key verification
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("1. Verify the vault’s public key offline")
+                    Text("1. Check that your keys will open the updated vault")
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(Heirloom.ink)
                     if model.updateVerifiedPublicKey != nil {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark.seal.fill").foregroundStyle(Heirloom.emerald)
                             Text(model.updateVerifiedByQuorum
-                                 ? "Public key derived directly from your existing recovery keys."
-                                 : "Public key verified against your printed 128-bit Update check code.")
+                                 ? "Checked with your keys. They will open the updated vault."
+                                 : "The code matches. Your keys will open the updated vault.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(Heirloom.emerald)
                         }
                     } else {
-                        Text("Confirm this update seals to the same key your physical cards unlock—either drop/type the 128-bit Update check code from one printed Key PDF, or verify with \(manifest.threshold ?? 2) keys.")
+                        Text("Type the update check code printed on any one of your keys, or read it from a Key PDF. Or use \(manifest.threshold ?? 2) of your keys.")
                             .font(.system(size: 11.5))
                             .foregroundStyle(Heirloom.muted)
                         HStack(spacing: 8) {
-                            TextField("DMS4FP/\(manifest.setId)/XXXX-… or 26 chars", text: $model.updateFingerprintInput)
+                            TextField("DMS4FP/\(manifest.setId)/…", text: $model.updateFingerprintInput)
                                 .textFieldStyle(.roundedBorder)
                                 .font(.system(size: 11, design: .monospaced))
-                            Button("Verify") { model.verifyUpdateWithPrintedFingerprint(manifest: manifest) }
+                            Button("Check") { model.verifyUpdateWithPrintedFingerprint(manifest: manifest) }
                                 .buttonStyle(VellumPillButtonStyle())
                         }
                         HStack(spacing: 8) {
@@ -1511,7 +1511,7 @@ struct PersonalVaultStudioView: View {
                                 model.chooseKeyPDFForFingerprintVerification(manifest: manifest)
                             }
                             .buttonStyle(VellumPillButtonStyle())
-                            Button("Verify with \(manifest.threshold ?? 2) Keys…") {
+                            Button("Use \(manifest.threshold ?? 2) Keys…") {
                                 model.chooseKeysForQuorumVerification(manifest: manifest)
                             }
                             .buttonStyle(VellumPillButtonStyle())
@@ -1522,7 +1522,7 @@ struct PersonalVaultStudioView: View {
                 .background(RoundedRectangle(cornerRadius: 10).fill(Heirloom.parchment))
 
                 Toggle(isOn: $model.updateReplaceConfirmed) {
-                    Text("I understand sealing this update replaces everything currently inside \(manifest.vaultName ?? "this vault")—previous contents are not merged automatically.")
+                    Text("I understand that the new contents replace everything that’s in \(manifest.vaultName ?? "this vault") now.")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Heirloom.brassInk)
                 }
@@ -1540,7 +1540,7 @@ struct PersonalVaultStudioView: View {
                     if model.selectedFiles != nil {
                         personalCrossTabWarning(
                             title: "Selected files won’t be included.",
-                            body: "Vaults hold either a note or files—not both. Sealing here encrypts only your Private Note.",
+                            body: "A vault holds either a note or files. Only your Private Note will be locked.",
                             clearLabel: "Clear files"
                         ) {
                             model.clearSelectedFiles()
@@ -1554,7 +1554,7 @@ struct PersonalVaultStudioView: View {
                     if model.hasNoteDraft {
                         personalCrossTabWarning(
                             title: "Private Note won’t be included.",
-                            body: "Vaults hold either files or a note—not both. Sealing here encrypts only your selected files and discards the unsaved note.",
+                            body: "A vault holds either files or a note. If you go on with files, your unsaved note is discarded.",
                             clearLabel: "Clear note"
                         ) {
                             model.clearNoteDraft()
@@ -1574,7 +1574,7 @@ struct PersonalVaultStudioView: View {
                 Button {
                     model.sealVerifiedUpdate(manifest: manifest)
                 } label: {
-                    Text("Seal Updated Vault…")
+                    Text("Lock Updated Vault…")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(EmeraldPillButtonStyle())
@@ -1617,14 +1617,14 @@ struct PersonalVaultStudioView: View {
 
     private func updateDoneView(setId: String, vaultName: String, archiveURL: URL, size: UInt64, sha256: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("UPDATED VAULT SEALED · SET \(setId)")
+            Text("UPDATED VAULT LOCKED · SET \(setId)")
                 .font(.system(size: 10, weight: .semibold))
                 .tracking(1.0)
                 .foregroundStyle(Heirloom.emerald)
             Text("\(vaultName) updated")
                 .font(Heirloom.serif(20, weight: .semibold))
                 .foregroundStyle(Heirloom.ink)
-            Text("Your existing distributed keys unlock this updated file. Saved to \(archiveURL.lastPathComponent) (\(size) bytes).")
+            Text("Your keys open this new file: \(archiveURL.lastPathComponent)")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Heirloom.muted)
             Text("SHA-256: \(sha256)")
@@ -1636,7 +1636,7 @@ struct PersonalVaultStudioView: View {
                     model.saveUpdateReceiptFile(setId: setId, vaultName: vaultName, size: size, sha256: sha256)
                 }
                 .buttonStyle(VellumPillButtonStyle())
-                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([archiveURL]) }
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([archiveURL]) }
                     .buttonStyle(VellumPillButtonStyle())
                 Button("Done") {
                     model.resetInputs()

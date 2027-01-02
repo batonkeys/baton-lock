@@ -254,7 +254,7 @@ public struct BatonSetupManifest: Codable, Sendable, Equatable {
 
     public static func load(from url: URL) throws -> BatonSetupManifest {
         guard url.isFileURL else {
-            throw CardError.badFormat("Only local setup files can be opened offline.")
+            throw CardError.badFormat("Baton Lock can only open setup files that are saved on this device.")
         }
         let data = try Data(contentsOf: url)
         return try decodeValidated(data)
@@ -269,14 +269,14 @@ public struct BatonSetupManifest: Codable, Sendable, Equatable {
               let raw = comps.queryItems?.first(where: { $0.name == "data" })?.value,
               !raw.isEmpty,
               raw.utf8.count <= 24_000 else {
-            throw CardError.badFormat("Invalid Baton Lock setup link.")
+            throw CardError.badFormat("This setup link doesn’t work. Go back to batonkeys.com and click Send setup to Baton Lock again.")
         }
         guard let jsonData = decodeBase64URL(raw) else {
-            throw CardError.badFormat("Could not decode Baton Lock setup link.")
+            throw CardError.badFormat("This setup link isn’t complete. Go back to batonkeys.com and click Send setup to Baton Lock again.")
         }
         let manifest = try decodeValidated(jsonData)
         if host == "update" && manifest.mode != .update {
-            throw CardError.badFormat("Update link did not specify update mode.")
+            throw CardError.badFormat("This update link isn’t complete. Go back to batonkeys.com and choose Update vault files again.")
         }
         return manifest
     }
@@ -324,7 +324,7 @@ public struct BatonSetupManifest: Codable, Sendable, Equatable {
         comps.host = mode == .update ? "update" : "setup"
         comps.queryItems = [URLQueryItem(name: "data", value: b64)]
         guard let url = comps.url else {
-            throw CardError.badFormat("Could not build setup link.")
+            throw CardError.badFormat("Baton Lock couldn’t make the setup link.")
         }
         return url
     }
@@ -335,7 +335,7 @@ public struct BatonSetupManifest: Codable, Sendable, Equatable {
 
     private static func decodeValidated(_ data: Data) throws -> BatonSetupManifest {
         guard data.count <= 16_384 else {
-            throw CardError.badFormat("This Baton setup file is larger than expected. Return to batonkeys.com and download a fresh setup file.")
+            throw CardError.badFormat("This doesn’t look like a setup file: it’s too large. Go back to batonkeys.com and download it again.")
         }
         // Check the schema version before full decoding so a future version
         // with different fields still shows a clear "Update Baton Lock" prompt
@@ -343,31 +343,31 @@ public struct BatonSetupManifest: Codable, Sendable, Equatable {
         if let probe = try? JSONDecoder().decode(VersionProbe.self, from: data),
            !(1...3).contains(probe.version) {
             throw CardError.badVersion(
-                "This setup uses a newer Baton Keys format (v\(probe.version)) than this version of Baton Lock supports. Download the latest Baton Lock, install it, and click Send setup to Baton Lock again."
+                "This setup needs a newer version of Baton Lock (setup v\(probe.version)). Download the latest Baton Lock, install it, and click Send setup to Baton Lock again."
             )
         }
         let manifest: BatonSetupManifest
         do {
             manifest = try JSONDecoder().decode(BatonSetupManifest.self, from: data)
         } catch {
-            throw CardError.badFormat("This Baton setup file couldn’t be read. Return to batonkeys.com and click Send setup to Baton Lock again, or download a fresh .batonsetup file.")
+            throw CardError.badFormat("Baton Lock couldn’t read this setup file. Go back to batonkeys.com and click Send setup to Baton Lock again, or download the setup file again.")
         }
         guard (1...3).contains(manifest.version) else {
             throw CardError.badVersion(
-                "This setup uses a newer Baton Keys format (v\(manifest.version)) than this version of Baton Lock supports. Download the latest Baton Lock, install it, and click Send setup to Baton Lock again."
+                "This setup needs a newer version of Baton Lock (setup v\(manifest.version)). Download the latest Baton Lock, install it, and click Send setup to Baton Lock again."
             )
         }
         let base32Chars = Set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
         guard manifest.setId.count == 8, manifest.setId.allSatisfy({ base32Chars.contains($0) }) else {
-            throw CardError.badFormat("This setup file has an invalid vault ID. Return to batonkeys.com and start a fresh vault setup.")
+            throw CardError.badFormat("This setup file isn’t complete (vault ID). Go back to batonkeys.com and start again.")
         }
         guard Self.isValidISODate(manifest.createdDate) else {
-            throw CardError.badFormat("This setup file has an invalid date format. Return to batonkeys.com and start a fresh vault setup.")
+            throw CardError.badFormat("This setup file isn’t complete (date). Go back to batonkeys.com and start again.")
         }
 
         if manifest.vaultKind == .personal {
             guard manifest.version == 3 else {
-                throw CardError.badFormat("Personal Vault manifests require format version 3.")
+                throw CardError.badFormat("This Personal Vault setup file isn’t complete (version). Get a new copy and try again.")
             }
             try Self.validatePersonalManifest(manifest)
             return manifest
@@ -375,18 +375,18 @@ public struct BatonSetupManifest: Codable, Sendable, Equatable {
 
         // Inheritance Vault (v1 / v2)
         guard manifest.mode == .create || manifest.mode == .update else {
-            throw CardError.badFormat("Inheritance manifests only support create or update mode.")
+            throw CardError.badFormat("This setup file isn’t complete (type). Go back to batonkeys.com and start again.")
         }
         guard !manifest.ownerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || manifest.mode == .update else {
-            throw CardError.badFormat("This setup file is missing the owner name.")
+            throw CardError.badFormat("This setup file isn’t complete (your name). Go back to batonkeys.com, check your name in Account, and start again.")
         }
         let holderIds = manifest.holders.map(\.id)
         guard Set(holderIds).count == holderIds.count else {
-            throw CardError.badFormat("This setup file lists a duplicate trustee. Return to batonkeys.com, check People, and create a fresh setup.")
+            throw CardError.badFormat("This setup file lists the same trustee twice. Go back to batonkeys.com, check People, and start again.")
         }
         if manifest.mode == .update {
             guard let pk = manifest.publicKey, AgeCrypto.isValidPublicKey(pk) else {
-                throw CardError.badFormat("This vault update link is missing a valid public key. Return to batonkeys.com and click Update vault files again.")
+                throw CardError.badFormat("This update link isn’t complete. Go back to batonkeys.com and choose Update vault files again.")
             }
         } else {
             _ = try BatonWeighting.computeWeights(family: manifest.familyCount, friends: manifest.friendCount)
@@ -397,17 +397,17 @@ public struct BatonSetupManifest: Codable, Sendable, Equatable {
     private static func validatePersonalManifest(_ m: BatonSetupManifest) throws {
         guard let name = m.vaultName?.trimmingCharacters(in: .whitespacesAndNewlines),
               !name.isEmpty, name.count <= 60 else {
-            throw CardError.badFormat("Personal Vault manifest requires a vault name (1–60 characters).")
+            throw CardError.badFormat("This Personal Vault setup file isn’t complete (vault name). Get a new copy and try again.")
         }
         guard let t = m.threshold, let total = m.totalKeys,
               t >= 2, total >= t, total <= BatonKeyGenerator.maxPersonalKeys else {
-            throw CardError.badFormat("Personal Vault requires 2 <= threshold <= totalKeys <= \(BatonKeyGenerator.maxPersonalKeys).")
+            throw CardError.badFormat("This Personal Vault setup file isn’t complete (number of keys). Get a new copy and try again.")
         }
         if let labels = m.keyLabels, labels.count > total {
-            throw CardError.badFormat("Personal Vault manifest has more key labels than total keys.")
+            throw CardError.badFormat("This Personal Vault setup file isn’t complete (key labels). Get a new copy and try again.")
         }
         guard let hosted = m.hosted else {
-            throw CardError.badFormat("Personal Vault manifest must specify hosted.")
+            throw CardError.badFormat("This Personal Vault setup file isn’t complete (storage). Get a new copy and try again.")
         }
         let hasHostedIds = (m.accountId?.isEmpty == false) && (m.vaultUid?.isEmpty == false) && (m.handoffId?.isEmpty == false)
         let anyHostedId = (m.accountId != nil) || (m.vaultUid != nil) || (m.handoffId != nil)
@@ -415,46 +415,46 @@ public struct BatonSetupManifest: Codable, Sendable, Equatable {
         switch m.mode {
         case .create:
             guard hosted else {
-                throw CardError.badFormat("Personal Vault create manifests must have hosted = true.")
+                throw CardError.badFormat("This Personal Vault setup file isn’t complete (storage). Get a new copy and try again.")
             }
             guard hasHostedIds else {
-                throw CardError.badFormat("Hosted Personal Vault create manifest requires accountId, vaultUid, and handoffId.")
+                throw CardError.badFormat("This Personal Vault setup file isn’t complete (account). Get a new copy and try again.")
             }
             guard m.publicKey == nil, m.updateKind == nil, m.sealingEvidence == nil else {
-                throw CardError.badFormat("Personal Vault create manifest must not include publicKey, updateKind, or sealingEvidence.")
+                throw CardError.badFormat("This Personal Vault setup file isn’t complete (type). Get a new copy and try again.")
             }
         case .update:
             guard m.updateKind != nil else {
-                throw CardError.badFormat("Personal Vault update manifest requires updateKind (edit or replace).")
+                throw CardError.badFormat("This Personal Vault setup file isn’t complete (update type). Get a new copy and try again.")
             }
             guard let pk = m.publicKey, AgeCrypto.isValidPublicKey(pk) else {
-                throw CardError.badFormat("Personal Vault update manifest requires a valid age public key.")
+                throw CardError.badFormat("This Personal Vault setup file isn’t complete (public key). Get a new copy and try again.")
             }
             guard m.sealingEvidence == nil else {
-                throw CardError.badFormat("Personal Vault update manifest must not include sealingEvidence.")
+                throw CardError.badFormat("This Personal Vault setup file isn’t complete (update type). Get a new copy and try again.")
             }
             if hosted {
                 guard hasHostedIds else {
-                    throw CardError.badFormat("Hosted Personal Vault update manifest requires accountId, vaultUid, and handoffId.")
+                    throw CardError.badFormat("This Personal Vault setup file isn’t complete (account). Get a new copy and try again.")
                 }
             } else {
                 guard !anyHostedId else {
-                    throw CardError.badFormat("Standalone Personal Vault update manifest must not include hosted IDs.")
+                    throw CardError.badFormat("This Personal Vault setup file isn’t complete (account). Get a new copy and try again.")
                 }
             }
         case .receipt:
             guard !hosted, !anyHostedId, m.updateKind == nil else {
-                throw CardError.badFormat("Personal Vault receipt manifest must have hosted = false and omit hosted/update fields.")
+                throw CardError.badFormat("This Personal Vault setup file isn’t complete (receipt type). Get a new copy and try again.")
             }
             guard let pk = m.publicKey, AgeCrypto.isValidPublicKey(pk) else {
-                throw CardError.badFormat("Personal Vault receipt manifest requires a valid age public key.")
+                throw CardError.badFormat("This Personal Vault setup file isn’t complete (public key). Get a new copy and try again.")
             }
             guard let ev = m.sealingEvidence,
                   ev.setId == m.setId,
                   ev.publicKey == pk,
                   ev.ciphertextSize > 0,
                   Self.isValidSha256Hex(ev.ciphertextSha256) else {
-                throw CardError.badFormat("Personal Vault receipt manifest requires valid sealingEvidence matching setId and publicKey.")
+                throw CardError.badFormat("This Personal Vault setup file isn’t complete (receipt details). Get a new copy and try again.")
             }
         }
     }

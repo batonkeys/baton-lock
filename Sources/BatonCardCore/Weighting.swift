@@ -7,9 +7,9 @@ public enum WeightingError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .tooFewFamily: return "At least 2 inner-circle (family) key holders are required."
-        case .negativeFriends: return "Outer-circle (friend) count cannot be negative."
-        case .tooManyShares(let n): return "\(n) shares exceeds the maximum of 255."
+        case .tooFewFamily: return "You need at least 2 trustees in the inner circle."
+        case .negativeFriends: return "The number of outer-circle trustees isn’t right."
+        case .tooManyShares(let n): return "That’s too many trustees for one vault. (\(n) shares, 255 at most)"
         }
     }
 }

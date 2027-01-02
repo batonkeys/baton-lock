@@ -120,8 +120,68 @@ public enum KeyCardPDF {
         backupContactName: String?,
         payload: String,
         holderCircle: HolderCircle? = nil,
-        holderEmail: String? = nil
+        holderEmail: String? = nil,
+        linkedToBatonKeys: Bool = true
     ) throws -> Data {
+        // Long names or a long key push the text down. Use the roomiest layout that fits the page,
+        // and never hand out a key with something missing.
+        for fit in PageFit.all where linkedToBatonKeys || !fit.showsAbout {
+            let page = try renderPage(
+                holderName: oneLine(holderName), setId: setId, createdDate: createdDate, ownerName: ownerName,
+                backupContactName: backupContactName.map(oneLine), payload: payload, holderCircle: holderCircle,
+                holderEmail: linkedToBatonKeys ? holderEmail : nil, linkedToBatonKeys: linkedToBatonKeys, fit: fit
+            )
+            if page.fits { return page.data }
+        }
+        throw CardError.badFormat("There are too many trustees for keys that fit on one page. Take out some outer-circle trustees and start again.")
+    }
+
+    private static func oneLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// How much room the text below the key takes. Names are only shortened when nothing else fits.
+    private struct PageFit {
+        let bodySize: CGFloat
+        let lineHeight: CGFloat
+        let gap: CGFloat
+        let showsAbout: Bool
+        let nameLimit: Int
+        let codeStep: CGFloat
+        let codeSize: CGFloat
+
+        static let all = [
+            PageFit(bodySize: 9.8, lineHeight: 14.5, gap: 1, showsAbout: true, nameLimit: 200, codeStep: 16.5, codeSize: 9.5),
+            PageFit(bodySize: 9.8, lineHeight: 13.5, gap: 0.7, showsAbout: false, nameLimit: 200, codeStep: 16.5, codeSize: 9.5),
+            PageFit(bodySize: 9.0, lineHeight: 12, gap: 0.55, showsAbout: false, nameLimit: 200, codeStep: 14, codeSize: 9.5),
+            PageFit(bodySize: 8.0, lineHeight: 10.4, gap: 0.4, showsAbout: false, nameLimit: 60, codeStep: 12, codeSize: 9),
+            PageFit(bodySize: 7.5, lineHeight: 9.4, gap: 0.3, showsAbout: false, nameLimit: 40, codeStep: 10.5, codeSize: 8.5),
+        ]
+
+        static let personal = [
+            PageFit(bodySize: 9.6, lineHeight: 14.2, gap: 1, showsAbout: false, nameLimit: 60, codeStep: 16.5, codeSize: 9.5),
+            PageFit(bodySize: 9.0, lineHeight: 12, gap: 0.6, showsAbout: false, nameLimit: 60, codeStep: 15, codeSize: 9.5),
+            PageFit(bodySize: 8.5, lineHeight: 11, gap: 0.5, showsAbout: false, nameLimit: 40, codeStep: 14, codeSize: 9.5),
+        ]
+
+        func clip(_ name: String) -> String {
+            name.count <= nameLimit ? name : name.prefix(nameLimit - 1).trimmingCharacters(in: .whitespaces) + "…"
+        }
+    }
+
+    private static func renderPage(
+        holderName fullHolderName: String,
+        setId: String,
+        createdDate: String,
+        ownerName: String?,
+        backupContactName: String?,
+        payload: String,
+        holderCircle: HolderCircle?,
+        holderEmail: String?,
+        linkedToBatonKeys: Bool,
+        fit: PageFit
+    ) throws -> (data: Data, fits: Bool) {
+        let holderName = fit.clip(fullHolderName)
         guard let qrCGImage = makeQRCodeImage(payload: payload) else {
             throw CardError.badFormat("Could not generate QR code for recovery key.")
         }
@@ -148,7 +208,7 @@ public enum KeyCardPDF {
         let emeraldLine = CGColor(colorSpace: cs, components: [0.710, 0.835, 0.776, 1])!
         let stoneSoft = CGColor(colorSpace: cs, components: [0.945, 0.937, 0.914, 1])!
 
-        let who = ownerFirstName(ownerName)
+        let who = fit.clip(ownerFirstName(ownerName))
         let textW = pageW - margin * 2
 
         ctx.beginPDFPage(nil)
@@ -174,7 +234,7 @@ public enum KeyCardPDF {
         )
 
         let metaFont = CTFontCreateWithName("Helvetica" as CFString, 9.5, nil)
-        let metaText = "Set \(setId)   ·   Issued \(humanDate(createdDate))"
+        let metaText = "Set \(setId)   ·   Made \(humanDate(createdDate))"
         drawText(
             metaText,
             in: ctx,
@@ -194,7 +254,7 @@ public enum KeyCardPDF {
 
         // Eyebrow, Heading, Recipient + Print-safe cue
         drawText(
-            "VAULT RECOVERY KEY",
+            "A RECOVERY KEY",
             in: ctx,
             rect: CGRect(x: margin, y: y, width: textW, height: 14),
             font: CTFontCreateWithName("Helvetica-Bold" as CFString, 9.5, nil),
@@ -255,7 +315,7 @@ public enum KeyCardPDF {
 
         if let cleanEmail = holderEmail?.trimmingCharacters(in: .whitespacesAndNewlines), !cleanEmail.isEmpty {
             drawText(
-                "Notifications: \(cleanEmail)",
+                "Baton Keys will write to \(cleanEmail)",
                 in: ctx,
                 rect: CGRect(x: margin, y: y + 1, width: textW, height: 15),
                 font: CTFontCreateWithName("Helvetica" as CFString, 9.8, nil),
@@ -268,8 +328,8 @@ public enum KeyCardPDF {
         // QR + Numbered Slashed-Zero Fallback Card
         let payloadLines = BatonCardPayload.groupPayload(payload)
         let qrPad: CGFloat = 16
-        let lineStep: CGFloat = 16.5
-        let codeBlockH = CGFloat(payloadLines.count) * lineStep + 66
+        let lineStep = fit.codeStep
+        let codeBlockH = CGFloat(payloadLines.count) * lineStep + 82
         let boxH = max(qrSize + qrPad * 2, codeBlockH + qrPad * 2)
         let boxRect = CGRect(x: margin, y: y, width: textW, height: boxH)
 
@@ -300,7 +360,7 @@ public enum KeyCardPDF {
         var wy = y + qrPad + 2
 
         drawText(
-            "SCAN WHEN NEEDED",
+            "TO USE THIS KEY",
             in: ctx,
             rect: CGRect(x: wordsX, y: wy, width: wordsW, height: 13),
             font: CTFontCreateWithName("Helvetica-Bold" as CFString, 8.5, nil),
@@ -309,7 +369,7 @@ public enum KeyCardPDF {
         wy += 15
 
         let introH = drawWrappedText(
-            "Scan with the free Baton Lock app, or type this code manually (spaces don’t matter):",
+            KeyCardText.howToUse,
             in: ctx,
             x: wordsX,
             y: wy,
@@ -321,7 +381,7 @@ public enum KeyCardPDF {
         wy += introH + 10
 
         let numFont = CTFontCreateWithName("Menlo-Regular" as CFString, 8.5, nil)
-        let monoFont = CTFontCreateWithName("Menlo-Regular" as CFString, 9.5, nil)
+        let monoFont = CTFontCreateWithName("Menlo-Regular" as CFString, fit.codeSize, nil)
         for (idx, line) in payloadLines.enumerated() {
             drawText(
                 "\(idx + 1)",
@@ -342,47 +402,47 @@ public enum KeyCardPDF {
 
         let keyFormatLabel = payload.uppercased().hasPrefix("DMS3/") ? "DMS3" : "DMS4"
         drawText(
-            "Set \(setId) · Open \(keyFormatLabel) key format",
+            "Set \(setId) · Key format \(keyFormatLabel)",
             in: ctx,
             rect: CGRect(x: wordsX, y: boxRect.maxY - qrPad - 12, width: wordsW, height: 13),
             font: CTFontCreateWithName("Helvetica" as CFString, 8.5, nil),
             color: subtle
         )
 
-        y += boxH + 26
+        y += boxH + 26 * fit.gap
 
         // 2x2 Editorial Guidance Grid (canonical vault / trustees vocabulary, print-balanced)
         let colGap: CGFloat = 24
         let colW = (textW - colGap) / 2
         let col2X = margin + colW + colGap
 
-        let neededExtra = backupContactName.map {
-            " If you hear \(who) has died and no instructions arrive within six weeks, contact \($0)."
-        } ?? ""
+        let sections = KeyCardText.inheritanceSections(
+            who: who, backupContactName: backupContactName.map(fit.clip), linkedToBatonKeys: linkedToBatonKeys
+        )
 
         let secTitleFont = CTFontCreateWithName("Helvetica-Bold" as CFString, 10.5, nil)
-        let secBodyFont = CTFontCreateWithName("Helvetica" as CFString, 9.8, nil)
+        let secBodyFont = CTFontCreateWithName("Helvetica" as CFString, fit.bodySize, nil)
 
         func drawSection(title: String, body: String, x: CGFloat, topY: CGFloat) -> CGFloat {
             drawText(title, in: ctx, rect: CGRect(x: x, y: topY, width: colW, height: 15), font: secTitleFont, color: ink)
-            let bh = drawWrappedText(body, in: ctx, x: x, y: topY + 17, width: colW, font: secBodyFont, color: muted, lineHeight: 14.5)
+            let bh = drawWrappedText(body, in: ctx, x: x, y: topY + 17, width: colW, font: secBodyFont, color: muted, lineHeight: fit.lineHeight)
             return 17 + bh
         }
 
         // Row 1
         let h1L = drawSection(
-            title: "What this is",
-            body: "One of several keys to \(who)’s encrypted digital inheritance vault—the files, accounts, and instructions they want passed on. It opens nothing on its own; a small group of trustees combines keys to unlock it.",
+            title: sections[0].title,
+            body: sections[0].body,
             x: margin,
             topY: y
         )
         let h1R = drawSection(
-            title: "How to keep it safe",
-            body: "Save this somewhere private you’ll still have access to years from now—like a password manager, an encrypted folder, or printed in a safe. Don’t share it with anyone else, and let \(who) know once it’s saved. Replaces any earlier key from \(who).",
+            title: sections[1].title,
+            body: sections[1].body,
             x: col2X,
             topY: y
         )
-        y += max(h1L, h1R) + 18
+        y += max(h1L, h1R) + 18 * fit.gap
 
         // Subtle horizontal hairline separating the two editorial rows
         ctx.setStrokeColor(hairline)
@@ -390,26 +450,28 @@ public enum KeyCardPDF {
         ctx.move(to: CGPoint(x: margin, y: y))
         ctx.addLine(to: CGPoint(x: pageW - margin, y: y))
         ctx.strokePath()
-        y += 18
+        y += 18 * fit.gap
 
         // Row 2
         let h2L = drawSection(
-            title: "If it’s ever needed",
-            body: "Baton Keys checks in quietly with \(who) on a schedule. Only if they stop responding will you receive an email from Baton Keys with clear instructions. Until then, there’s nothing to do.\(neededExtra)",
+            title: sections[2].title,
+            body: sections[2].body,
             x: margin,
             topY: y
         )
         let h2R = drawSection(
-            title: "Even if batonkeys.com is gone",
-            body: "This key still works. The free Baton Lock app or the open-source offline recovery file unlocks the vault without the internet—no account or company required.",
+            title: sections[3].title,
+            body: sections[3].body,
             x: col2X,
             topY: y
         )
         let contentBottom = y + max(h2L, h2R)
 
         // Dignified separated Colophon Footer ("About Baton Keys" + clickable batonkeys.com/key)
-        let colophonH: CGFloat = 92
-        let colophonY = max(contentBottom + 20, pageH - margin - colophonH)
+        let colophonH: CGFloat = fit.showsAbout ? 92 : 62
+        let bottomMargin: CGFloat = fit.showsAbout ? margin : 30
+        let colophonY = max(contentBottom + 20 * fit.gap, pageH - bottomMargin - colophonH)
+        let fits = colophonY + colophonH <= pageH - 24
         let colophonRect = CGRect(x: margin, y: colophonY, width: textW, height: colophonH)
 
         ctx.setFillColor(softBox)
@@ -442,20 +504,22 @@ public enum KeyCardPDF {
         )
         cy += 21
 
-        _ = drawWrappedText(
-            "Offline military-grade encryption, split recovery keys, and quiet check-ins—so the people you love receive what they need, when the time comes.",
-            in: ctx,
-            x: cX,
-            y: cy,
-            width: cW,
-            font: CTFontCreateWithName("Helvetica" as CFString, 9.2, nil),
-            color: muted,
-            lineHeight: 13
-        )
-        cy += 30
+        if fit.showsAbout {
+            _ = drawWrappedText(
+                KeyCardText.aboutBatonKeys,
+                in: ctx,
+                x: cX,
+                y: cy,
+                width: cW,
+                font: CTFontCreateWithName("Helvetica" as CFString, 9.2, nil),
+                color: muted,
+                lineHeight: 13
+            )
+            cy += 30
+        }
 
         drawText(
-            "Questions about this key, or want a vault for your own family?",
+            "Questions about this key?",
             in: ctx,
             rect: CGRect(x: cX, y: cy, width: cW - 135, height: 15),
             font: CTFontCreateWithName("Helvetica" as CFString, 9.2, nil),
@@ -480,7 +544,7 @@ public enum KeyCardPDF {
         ctx.endPDFPage()
         ctx.closePDF()
 
-        return pdfData as Data
+        return (pdfData as Data, fits)
     }
 
     /// Generates an A4 Heirloom Personal Vault Key PDF (strictly ONE QR code per page
@@ -497,6 +561,29 @@ public enum KeyCardPDF {
         publicKey: String,
         payload: String
     ) throws -> Data {
+        for fit in PageFit.personal {
+            let page = try renderPersonalPage(
+                vaultName: oneLine(vaultName), keyIndex: keyIndex, totalKeys: totalKeys, threshold: threshold,
+                keyLabel: keyLabel.map(oneLine), setId: setId, createdDate: createdDate, publicKey: publicKey,
+                payload: payload, fit: fit
+            )
+            if page.fits { return page.data }
+        }
+        throw CardError.badFormat("The key doesn’t fit on one page. Use a shorter vault name or key label.")
+    }
+
+    private static func renderPersonalPage(
+        vaultName: String,
+        keyIndex: Int,
+        totalKeys: Int,
+        threshold: Int,
+        keyLabel: String?,
+        setId: String,
+        createdDate: String,
+        publicKey: String,
+        payload: String,
+        fit: PageFit
+    ) throws -> (data: Data, fits: Bool) {
         guard let qrCGImage = makeQRCodeImage(payload: payload) else {
             throw CardError.badFormat("Could not generate QR code for recovery key.")
         }
@@ -523,9 +610,9 @@ public enum KeyCardPDF {
         let cleanVaultName: String = {
             let trimmed = vaultName.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty { return "Personal Vault" }
-            return String(trimmed.prefix(60))
+            return fit.clip(String(trimmed.prefix(60)))
         }()
-        let cleanLabel = keyLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cleanLabel = fit.clip(keyLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
         let textW = pageW - margin * 2
 
         ctx.beginPDFPage(nil)
@@ -548,7 +635,7 @@ public enum KeyCardPDF {
             color: emerald
         )
         drawText(
-            "Set \(setId)   ·   Issued \(humanDate(createdDate))",
+            "Set \(setId)   ·   Made \(humanDate(createdDate))",
             in: ctx,
             rect: CGRect(x: margin + 200, y: y + 6, width: textW - 200, height: 16),
             font: CTFontCreateWithName("Helvetica" as CFString, 9.5, nil),
@@ -610,8 +697,8 @@ public enum KeyCardPDF {
         )
 
         let pillText = threshold == totalKeys
-            ? "All \(totalKeys) keys required"
-            : "Any \(threshold) of \(totalKeys) unlock"
+            ? "All \(totalKeys) keys needed"
+            : "Any \(threshold) of \(totalKeys) open it"
         let pillFont = CTFontCreateWithName("Helvetica-Bold" as CFString, 8.5, nil)
         let pillW: CGFloat = 98
         let pillH: CGFloat = 17
@@ -646,8 +733,8 @@ public enum KeyCardPDF {
         // QR + Numbered Slashed-Zero Fallback Card (STRICTLY ONE QR CODE ON THE ENTIRE PAGE)
         let payloadLines = BatonCardPayload.groupPayload(payload)
         let qrPad: CGFloat = 16
-        let lineStep: CGFloat = 16.5
-        let codeBlockH = CGFloat(payloadLines.count) * lineStep + 66
+        let lineStep = fit.codeStep
+        let codeBlockH = CGFloat(payloadLines.count) * lineStep + 82
         let boxH = max(qrSize + qrPad * 2, codeBlockH + qrPad * 2)
         let boxRect = CGRect(x: margin, y: y, width: textW, height: boxH)
 
@@ -675,7 +762,7 @@ public enum KeyCardPDF {
         var wy = y + qrPad + 2
 
         drawText(
-            "SCAN WHEN NEEDED",
+            "TO USE THIS KEY",
             in: ctx,
             rect: CGRect(x: wordsX, y: wy, width: wordsW, height: 13),
             font: CTFontCreateWithName("Helvetica-Bold" as CFString, 8.5, nil),
@@ -684,7 +771,7 @@ public enum KeyCardPDF {
         wy += 15
 
         let introH = drawWrappedText(
-            "Scan with the free Baton Lock app, or type this code manually (spaces don’t matter):",
+            KeyCardText.howToUse,
             in: ctx,
             x: wordsX,
             y: wy,
@@ -717,7 +804,7 @@ public enum KeyCardPDF {
 
         let keyFormatLabel = payload.uppercased().hasPrefix("DMS3/") ? "DMS3" : "DMS4"
         drawText(
-            "Set \(setId) · Open \(keyFormatLabel) key format",
+            "Set \(setId) · Key format \(keyFormatLabel)",
             in: ctx,
             rect: CGRect(x: wordsX, y: boxRect.maxY - qrPad - 12, width: wordsW, height: 13),
             font: CTFontCreateWithName("Helvetica" as CFString, 8.5, nil),
@@ -739,7 +826,7 @@ public enum KeyCardPDF {
         ctx.strokePath()
 
         drawText(
-            "UPDATE CHECK (128-BIT)",
+            "UPDATE CHECK CODE",
             in: ctx,
             rect: CGRect(x: margin + 12, y: y + 10, width: 130, height: 14),
             font: CTFontCreateWithName("Helvetica-Bold" as CFString, 8.0, nil),
@@ -761,27 +848,27 @@ public enum KeyCardPDF {
         let colW = (textW - colGap) / 2
         let col2X = margin + colW + colGap
         let secTitleFont = CTFontCreateWithName("Helvetica-Bold" as CFString, 10.5, nil)
-        let secBodyFont = CTFontCreateWithName("Helvetica" as CFString, 9.6, nil)
+        let secBodyFont = CTFontCreateWithName("Helvetica" as CFString, fit.bodySize, nil)
 
         func drawSection(title: String, body: String, x: CGFloat, topY: CGFloat) -> CGFloat {
             drawText(title, in: ctx, rect: CGRect(x: x, y: topY, width: colW, height: 15), font: secTitleFont, color: ink)
-            let bh = drawWrappedText(body, in: ctx, x: x, y: topY + 17, width: colW, font: secBodyFont, color: muted, lineHeight: 14.2)
+            let bh = drawWrappedText(body, in: ctx, x: x, y: topY + 17, width: colW, font: secBodyFont, color: muted, lineHeight: fit.lineHeight)
             return 17 + bh
         }
 
-        let rulePhrase = threshold == totalKeys
-            ? "all \(totalKeys) keys"
-            : "any \(threshold) of the \(totalKeys) keys"
+        let sections = KeyCardText.personalSections(
+            vaultName: cleanVaultName, keyIndex: keyIndex, totalKeys: totalKeys, threshold: threshold, setId: setId
+        )
 
         let h1L = drawSection(
-            title: "What this is",
-            body: "Key \(keyIndex) of \(totalKeys) for \(cleanVaultName). It unlocks nothing on its own; \(rulePhrase) from Set \(setId) combine to open the encrypted vault file.",
+            title: sections[0].title,
+            body: sections[0].body,
             x: margin,
             topY: y
         )
         let h1R = drawSection(
-            title: "How to keep it safe",
-            body: "Store this key in its own location—such as a home safe, bank box, password manager, or with someone you trust. Keep it separate from your other keys so no single loss or theft compromises the vault.",
+            title: sections[1].title,
+            body: sections[1].body,
             x: col2X,
             topY: y
         )
@@ -795,14 +882,14 @@ public enum KeyCardPDF {
         y += 16
 
         let h2L = drawSection(
-            title: "How to unlock",
-            body: "Open the .zip.age vault file with the free Baton Lock app (Mac, iPhone, or iPad) and scan or type \(rulePhrase) from this set. For vaults up to 512 MiB, you can also unlock in the standalone offline recovery HTML file; for larger vaults, reconstruct the age identity in the HTML file and decrypt with Baton Lock or the age v1.3+ CLI.",
+            title: sections[2].title,
+            body: sections[2].body,
             x: margin,
             topY: y
         )
         let h2R = drawSection(
-            title: "Works without the internet",
-            body: "This key uses an open post-quantum format and requires no account, company, or internet connection. Even if batonkeys.com is gone, Baton Lock and standard age tools unlock the vault offline.",
+            title: sections[3].title,
+            body: sections[3].body,
             x: col2X,
             topY: y
         )
@@ -810,7 +897,8 @@ public enum KeyCardPDF {
 
         // Calm recovery-only footer colophon (zero pricing or upsell copy per DESIGN.md)
         let colophonH: CGFloat = 68
-        let colophonY = max(contentBottom + 18, pageH - margin - colophonH)
+        let colophonY = max(contentBottom + 18 * fit.gap, pageH - margin - colophonH)
+        let fits = colophonY + colophonH <= pageH - 24
         let colophonRect = CGRect(x: margin, y: colophonY, width: textW, height: colophonH)
 
         ctx.setFillColor(softBox)
@@ -835,7 +923,7 @@ public enum KeyCardPDF {
             color: emerald
         )
         drawText(
-            "·   Offline split-key vault recovery",
+            "·   The free app that locks and opens this vault",
             in: ctx,
             rect: CGRect(x: cX + 94, y: cy + 1.5, width: cW - 94, height: 15),
             font: CTFontCreateWithName("Helvetica" as CFString, 9.5, nil),
@@ -844,7 +932,7 @@ public enum KeyCardPDF {
         cy += 22
 
         drawText(
-            "Download Baton Lock or the standalone offline recovery HTML file anytime:",
+            "Get Baton Lock or the offline unlocking page:",
             in: ctx,
             rect: CGRect(x: cX, y: cy, width: cW - 155, height: 15),
             font: CTFontCreateWithName("Helvetica" as CFString, 9.0, nil),
@@ -867,7 +955,7 @@ public enum KeyCardPDF {
         ctx.endPDFPage()
         ctx.closePDF()
 
-        return pdfData as Data
+        return (pdfData as Data, fits)
     }
 
     // MARK: - Vector Key Mark
@@ -1071,5 +1159,53 @@ public enum KeyCardPDF {
         CTFrameDraw(frame, ctx)
         ctx.restoreGState()
         return h
+    }
+}
+
+/// The words printed on every Key PDF. A printed key can’t be corrected later, and a
+/// family member may read it years from now, so keep them plain. The browser’s keys
+/// (`cardLayout` in batonkey/cards/card-render.js) say the same: change both together.
+enum KeyCardText {
+    typealias Section = (title: String, body: String)
+
+    static let howToUse = "Go to batonkeys.com/recovery and scan this code. If it won’t scan, type this text instead. Spaces don’t matter."
+
+    static let stillWorks = "This key still works. With enough keys and a copy of the vault, the free Baton Lock app or the offline unlocking page opens it without the internet. For a vault over 500 MB, use the app. Both are also at github.com/batonkeys/baton-lock."
+
+    static let aboutBatonKeys = "Baton Keys helps people pass on files and instructions to the people they trust. It stores the locked vault, but it has no keys and can’t open it."
+
+    static func inheritanceSections(who: String, backupContactName: String?, linkedToBatonKeys: Bool = true) -> [Section] {
+        let backup = backupContactName.map {
+            " If you hear \(who) has died and no instructions arrive within six weeks, contact \($0)."
+        } ?? ""
+        let standaloneBackup = backupContactName.map { " \($0) can help." } ?? ""
+        return [
+            ("What this is",
+             "One of several keys to \(who)’s vault: files and instructions that \(who) wants to pass on. This key can’t open the vault alone. It takes enough of the keys together, and a copy of the vault."),
+            ("Keep it safe",
+             "Keep it somewhere private where you’ll still find it in many years, such as a safe or a password manager. Don’t show it to anyone, send it by email or keep it with another key. Tell \(who) once you’ve saved it. If you have an earlier key from \(who), keep it until \(who) says you can destroy it."),
+            ("If it’s ever needed", linkedToBatonKeys
+                ? "Baton Keys asks \(who) to check in regularly. If the check-ins stop, you’ll get an email that explains what to do. Until then, just keep this key safe. We’ll never ask you to send it to us.\(backup)"
+                : "This vault isn’t stored with Baton Keys, so you won’t get an email. Ask \(who) now where the locked vault is kept, and who has the other keys. If something happens to \(who), open it together.\(standaloneBackup)"),
+            ("If batonkeys.com is gone", stillWorks),
+        ]
+    }
+
+    static func personalSections(
+        vaultName: String, keyIndex: Int, totalKeys: Int, threshold: Int, setId: String
+    ) -> [Section] {
+        let needsAll = threshold == totalKeys
+        let rule = needsAll ? "all \(totalKeys) keys" : "any \(threshold) of the \(totalKeys) keys"
+        return [
+            ("What this is",
+             "Key \(keyIndex) of \(totalKeys) for \(vaultName). This key can’t open the vault alone. It takes \(rule) from Set \(setId), and a copy of the locked vault file."),
+            ("Keep it safe",
+             "Keep each key in a different place, such as a safe at home, a bank box, or with someone you trust. "
+                + (needsAll ? "Every key is needed, so don’t lose any of them." : "Then nobody who finds one key can open the vault.")
+                + " Don’t send keys by email."),
+            ("How to open the vault",
+             "Go to batonkeys.com/recovery or use the free Baton Lock app. Add \(rule), then choose the locked vault file. Its name ends in .zip.age. The update check code above is only for changing what’s in the vault."),
+            ("If batonkeys.com is gone", stillWorks),
+        ]
     }
 }

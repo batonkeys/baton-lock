@@ -49,9 +49,9 @@ enum HandoffStoreError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .appGroupUnavailable:
-            return "Shared encrypted handoff storage is unavailable on this device."
+            return "Baton Lock can’t reach the Baton Keys app on this device. Save the locked vault to Files instead."
         case .invalidIdentifier:
-            return "Invalid vault identifier for handoff."
+            return "Baton Lock couldn’t recognize this vault. Please start again."
         }
     }
 }

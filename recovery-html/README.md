@@ -1,6 +1,8 @@
-# Baton Recover HTML (`batonkeys-offline-recovery.html`)
+# Offline unlocking page (`batonkeys-offline-recovery.html`)
 
-This directory contains the complete client-side source and zero-dependency bundler for **`batonkeys-offline-recovery.html`**, the single self-contained HTML file published at [batonkeys.com/recovery](https://batonkeys.com/recovery).
+An HTML file you can save and open in a normal browser. With enough keys and a copy of the vault, it opens the vault without the internet. For a vault over 500 MB, use Baton Lock.
+
+This directory has its complete source and a build script without dependencies. The result is **`batonkeys-offline-recovery.html`**, the same file published at [batonkeys.com/recovery](https://batonkeys.com/recovery).
 
 Anyone can reproduce the exact file served on `batonkeys.com` locally using Node.js 22+ with zero npm dependencies:
 
@@ -10,7 +12,7 @@ node scripts/build-combine.js ../build/batonkeys-offline-recovery.html
 shasum -a 256 ../build/batonkeys-offline-recovery.html
 ```
 
-Compare the SHA-256 hash against the fingerprint published on [batonkeys.com/recovery](https://batonkeys.com/recovery), or verify the GitHub Actions SLSA build provenance attestation directly:
+Compare the SHA-256 hash with the one published on [batonkeys.com/recovery](https://batonkeys.com/recovery), or verify the GitHub Actions SLSA build provenance attestation directly:
 
 ```bash
 gh attestation verify batonkeys-offline-recovery.html --repo batonkeys/baton-lock
@@ -18,7 +20,7 @@ gh attestation verify batonkeys-offline-recovery.html --repo batonkeys/baton-loc
 
 ## Verification Tests
 
-Run the automated offline recovery test suite (CSP hash pinning, zero external network references, and end-to-end `DMS4` post-quantum `mlkem768x25519` + legacy `DMS3` `X25519` key combination and decryption):
+Run the tests (CSP hash pinning, zero external network references, and end-to-end `DMS4` post-quantum `mlkem768x25519` + legacy `DMS3` `X25519` key combination and decryption):
 
 ```bash
 node --test recovery-html/test-combine.mjs

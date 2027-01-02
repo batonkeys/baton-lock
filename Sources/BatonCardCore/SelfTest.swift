@@ -90,7 +90,7 @@ public enum SelfTestError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .failed(let msg): return "Key set self-test failed: \(msg)"
+        case .failed(let msg): return "The new keys didn’t pass their test, so don’t use them. Start over. If it happens again, write to support@batonkeys.com. (\(msg))"
         }
     }
 }
@@ -398,13 +398,13 @@ public enum BatonKeyGenerator {
             ShamirSecretSharing.zeroize(&bytes)
         }
         guard combined.setId == setId else {
-            throw CardError.mixedSets("These keys belong to Set \(combined.setId), not Set \(setId).")
+            throw CardError.mixedSets("These keys are from Set \(combined.setId). This vault needs keys from Set \(setId).")
         }
         guard let derivedPK = combined.publicKey else {
-            throw CardError.combineFailed("Need \(combined.needed) keys to verify this vault (\(combined.have) provided).")
+            throw CardError.combineFailed("You need \(combined.needed) keys for this vault. You added \(combined.have).")
         }
         if let expected = expectedPublicKey, expected != derivedPK {
-            throw CardError.conflictingCards("The update key does not match the distributed keys for Set \(setId). Sealing refused.")
+            throw CardError.conflictingCards("Stopped: your keys wouldn’t open the updated vault for Set \(setId). Go back to batonkeys.com and start the update again. If it happens again, write to support@batonkeys.com.")
         }
         return derivedPK
     }

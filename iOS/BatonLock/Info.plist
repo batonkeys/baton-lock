@@ -27,9 +27,9 @@
     <key>LSSupportsOpeningDocumentsInPlace</key>
     <true/>
     <key>NSCameraUsageDescription</key>
-    <string>Baton Lock uses your camera completely offline to scan Baton Keys recovery QR codes.</string>
+    <string>Baton Lock uses the camera to scan keys. Nothing is sent anywhere.</string>
     <key>NSFaceIDUsageDescription</key>
-    <string>Baton Lock uses Face ID to protect recovery keys you choose to save on this device.</string>
+    <string>Baton Lock uses Face ID to protect the keys you save on this device.</string>
     <key>LSApplicationQueriesSchemes</key>
     <array>
         <string>batonkeys</string>

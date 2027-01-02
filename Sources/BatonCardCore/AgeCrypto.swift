@@ -13,16 +13,20 @@ public enum AgeError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidKey(let m), .invalidHeader(let m), .ioError(let m):
+        case .ioError(let m):
             return m
+        case .invalidKey(let m):
+            return "This key can’t be used. Check that all of it is there. (\(m))"
+        case .invalidHeader(let m):
+            return "This file isn’t a Baton Keys vault, or it’s damaged. Try another copy of the vault. (\(m))"
         case .noMatchingIdentity:
-            return "These recovery keys do not match this encrypted vault."
+            return "These keys belong to a different vault."
         case .headerMacMismatch:
-            return "The encrypted vault header failed integrity verification."
+            return "This vault file is damaged or was changed. Try another copy of the vault."
         case .authenticationFailed:
-            return "The encrypted vault failed authentication (wrong key or damaged file)."
+            return "This vault can’t be opened. Either the keys belong to another vault, or the file is damaged. Try another copy of the vault."
         case .truncatedPayload:
-            return "The encrypted vault file is incomplete or truncated."
+            return "This vault file isn’t complete. Download it again, or try another copy."
         }
     }
 }
@@ -615,7 +619,7 @@ public enum AgeCrypto {
     }
 
     private static func parseHeader(from bytes: Data) throws -> ParsedHeader {
-        guard bytes.count >= 32 else { throw AgeError.invalidHeader("File is not a valid age archive.") }
+        guard bytes.count >= 32 else { throw AgeError.invalidHeader("File is not an age v1 encrypted vault.") }
         let limit = min(bytes.count, 65_536)
         var lines: [String] = []
         var pos = 0
@@ -915,7 +919,7 @@ public enum AgeCrypto {
             return
         }
         if fm.fileExists(atPath: outputURL.path) {
-            throw AgeError.ioError("Cannot safely replace an existing file on this volume; choose a new filename.")
+            throw AgeError.ioError("Baton Lock can’t replace that file on this disk. Choose a new file name.")
         }
         try copyStreamed(from: stagedURL, to: outputURL)
     }
@@ -924,7 +928,7 @@ public enum AgeCrypto {
         let fm = FileManager.default
         if !fm.fileExists(atPath: dstURL.path) {
             guard fm.createFile(atPath: dstURL.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-                throw AgeError.ioError("Could not create destination file.")
+                throw AgeError.ioError("Baton Lock couldn’t save the file there. Choose another folder.")
             }
         }
         let reader = try FileHandle(forReadingFrom: srcURL)
@@ -958,7 +962,7 @@ public enum AgeCrypto {
         defer { try? fm.removeItem(at: tempURL) }
 
         guard fm.createFile(atPath: tempURL.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-            throw AgeError.ioError("Could not create temporary vault output file.")
+            throw AgeError.ioError("Baton Lock couldn’t save a temporary file. Check that there’s enough free space.")
         }
         let writer = try FileHandle(forWritingTo: tempURL)
         var writerClosed = false
@@ -1006,7 +1010,7 @@ public enum AgeCrypto {
             currentChunk = nextChunk
         }
         guard bytesRead == totalBytes else {
-            throw AgeError.ioError("Input file size changed while encrypting.")
+            throw AgeError.ioError("One of your files changed while it was being locked. Close it in other apps and try again.")
         }
         try writer.synchronize()
         try writer.close()
@@ -1068,7 +1072,7 @@ public enum AgeCrypto {
             try? fm.removeItem(at: tempURL)
         }
         guard fm.createFile(atPath: tempURL.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-            throw AgeError.ioError("Could not create temporary decrypted output file.")
+            throw AgeError.ioError("Baton Lock couldn’t save a temporary file. Check that there’s enough free space.")
         }
         let writer = try FileHandle(forWritingTo: tempURL)
         var writerClosed = false
@@ -1134,7 +1138,7 @@ public enum AgeCrypto {
         let parsed = try parseHeader(from: head)
         let validCount = parsed.stanzas.filter { $0.type == "mlkem768x25519" || $0.type == "X25519" }.count
         guard validCount > 0 else {
-            throw AgeError.invalidHeader("This age file has no supported Baton Keys recipient stanza.")
+            throw AgeError.invalidHeader("No supported Baton Keys recipient in the age header.")
         }
         return (fileSize, validCount)
     }
