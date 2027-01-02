@@ -170,10 +170,10 @@ final class CreateVaultModel: ObservableObject {
     var hasSelectedFiles: Bool { !selectedSourceURLs.isEmpty }
 
     var canSeal: Bool {
-        guard manifest != nil, !isSealing else { return false }
+        guard manifest != nil, !isSealing, !isPreparingSources else { return false }
         switch inputMode {
         case .files:
-            return !selectedSourceURLs.isEmpty && !isPreparingSources
+            return !selectedSourceURLs.isEmpty
         case .privateNote:
             return hasNoteDraft && !noteExceedsLimit
         }
@@ -197,8 +197,16 @@ final class CreateVaultModel: ObservableObject {
     }
 
     func wipeNoteDraftOnBackground() {
-        if stage == .readyToSeal, !noteText.isEmpty {
+        if !noteText.isEmpty || noteFilename != "secret-note.txt" {
             noteText = ""
+            noteFilename = "secret-note.txt"
+        }
+        if stage == .sealing && inputMode == .privateNote {
+            activeOperationId = nil
+            sealTask?.cancel()
+            sealTask = nil
+            isSealing = false
+            stage = .readyToSeal
         }
     }
 
@@ -419,7 +427,7 @@ final class CreateVaultModel: ObservableObject {
         guard !isPreviewMode else { return }
         guard let m = manifest, canSeal else { return }
         let chosenMode = inputMode
-        let noteCopy = noteText
+        let noteCopy = chosenMode == .privateNote ? noteText : ""
         let cleanNoteName = ZipArchiveWriter.sanitizeNoteFilename(noteFilename)
         errorMessage = nil
         stagingError = nil

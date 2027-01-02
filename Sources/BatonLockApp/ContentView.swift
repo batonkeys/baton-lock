@@ -68,6 +68,22 @@ struct ContentView: View {
         } message: {
             Text("This permanently deletes any unsent Key PDFs from Baton Lock and returns to Step 1. Your original folder and batonkeys.com account aren’t affected.")
         }
+        .alert(
+            "Discard unsaved Private Note?",
+            isPresented: Binding(
+                get: { model.pendingNoteDiscardAction != nil },
+                set: { if !$0 { model.cancelPendingNoteDiscard() } }
+            )
+        ) {
+            Button("Keep Editing", role: .cancel) {
+                model.cancelPendingNoteDiscard()
+            }
+            Button("Discard Note", role: .destructive) {
+                model.confirmPendingNoteDiscard()
+            }
+        } message: {
+            Text("Your Private Note is held only in memory and has not been sealed yet. Continuing will permanently erase it.")
+        }
         .animation(.easeInOut(duration: 0.18), value: model.isTargeted)
         .animation(.easeInOut(duration: 0.18), value: model.errorMessage)
         .animation(.easeInOut(duration: 0.18), value: model.availableUpdateVersion)
@@ -465,7 +481,7 @@ struct ContentView: View {
                 if model.hasInheritanceNoteDraft {
                     crossTabWarningBanner(
                         title: "Private Note won’t be included.",
-                        body: "Vaults hold either files or a note—not both. Choosing files here encrypts only your files.",
+                        body: "Vaults hold either files or a note—not both. Sealing files here encrypts only your files and discards the unsaved note.",
                         clearLabel: "Clear note"
                     ) {
                         model.clearInheritanceNoteDraft()
@@ -490,7 +506,8 @@ struct ContentView: View {
             } else {
                 inheritanceNoteEditorView(
                     primaryLabel: isUpdate ? "Seal Updated Vault (.zip.age)…" : "Review Trustees & Seal →",
-                    primaryIcon: isUpdate ? "lock.fill" : "arrow.right"
+                    primaryIcon: isUpdate ? "lock.fill" : "arrow.right",
+                    isEnabled: isUpdate ? model.canUpdateWithInheritanceNote : model.canProceedWithInheritanceNote
                 ) {
                     if isUpdate {
                         model.startUpdatingVaultWithCurrentNote()
@@ -505,6 +522,7 @@ struct ContentView: View {
     private func inheritanceNoteEditorView(
         primaryLabel: String,
         primaryIcon: String,
+        isEnabled: Bool,
         onSubmit: @escaping () -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -539,7 +557,7 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(EmeraldPillButtonStyle())
-            .disabled(!model.canProceedWithInheritanceNote)
+            .disabled(!isEnabled)
             .padding(.top, 2)
         }
         .frame(maxHeight: .infinity)
@@ -656,7 +674,7 @@ struct ContentView: View {
                     }
                     Spacer()
                     Button("Exit") {
-                        model.standaloneCustomMode = false
+                        model.requestExitStandaloneCustomMode()
                     }
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(Heirloom.brass)
@@ -678,7 +696,7 @@ struct ContentView: View {
                     if model.hasInheritanceNoteDraft {
                         crossTabWarningBanner(
                             title: "Private Note won’t be included.",
-                            body: "Vaults hold either files or a note—not both. Choosing files here encrypts only your files.",
+                            body: "Vaults hold either files or a note—not both. Sealing files here encrypts only your files and discards the unsaved note.",
                             clearLabel: "Clear note"
                         ) {
                             model.clearInheritanceNoteDraft()
@@ -703,7 +721,8 @@ struct ContentView: View {
                 } else {
                     inheritanceNoteEditorView(
                         primaryLabel: "Next: Configure Trustees →",
-                        primaryIcon: "arrow.right"
+                        primaryIcon: "arrow.right",
+                        isEnabled: model.canProceedWithInheritanceNote
                     ) {
                         model.prepareNoteForLock()
                     }
@@ -1041,7 +1060,7 @@ struct ContentView: View {
             if case .files = input, model.hasInheritanceNoteDraft {
                 crossTabWarningBanner(
                     title: "Your Private Note draft won’t be included.",
-                    body: "Vaults hold either files or a note—not both. Sealing here encrypts only the selected files above.",
+                    body: "Vaults hold either files or a note—not both. Sealing here encrypts only the selected files above and discards the unsaved note.",
                     clearLabel: "Clear note"
                 ) {
                     model.clearInheritanceNoteDraft()

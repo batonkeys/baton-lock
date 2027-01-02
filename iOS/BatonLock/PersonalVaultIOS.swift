@@ -148,8 +148,9 @@ final class PersonalVaultIOSModel: ObservableObject {
     }
 
     func wipeDraftOnBackground() {
-        if case .configure = stage, !noteText.isEmpty {
+        if !noteText.isEmpty || noteFilename != "secret-note.txt" {
             noteText = ""
+            noteFilename = "secret-note.txt"
         }
     }
 
@@ -972,7 +973,7 @@ struct PersonalVaultIOSView: View {
                 if model.hasNoteDraft {
                     personalCrossTabWarningIOS(
                         title: "Private Note won’t be included.",
-                        body: "Vaults hold either files or a note—not both. Sealing here encrypts only your selected files.",
+                        body: "Vaults hold either files or a note—not both. Sealing here encrypts only your selected files and discards the unsaved note.",
                         clearLabel: "Clear note"
                     ) {
                         model.clearNoteDraft()

@@ -150,6 +150,13 @@ final class VaultModel {
     var chatDeletedChecked: Bool = false
     var showCancelConfirm: Bool = false
 
+    enum PendingNoteDiscardAction {
+        case reset
+        case exitStandalone
+        case switchToOpen
+    }
+    var pendingNoteDiscardAction: PendingNoteDiscardAction?
+
     enum ErrorAction: Equatable {
         case updateApp
         case openBatonKeys
@@ -203,9 +210,21 @@ final class VaultModel {
         hasInheritanceNoteDraft && !inheritanceNoteExceedsLimit
     }
 
+    var canUpdateWithInheritanceNote: Bool {
+        canProceedWithInheritanceNote && canCreateVaultAndKeys
+    }
+
     func clearInheritanceNoteDraft() {
         inheritanceNoteText = ""
         inheritanceNoteFilename = "secret-note.txt"
+    }
+
+    private func clearInheritanceNoteBeforeManifestLoad() {
+        clearSecrets()
+        inheritanceInputMode = .files
+        if case .lockingReady(let input) = stage, input.isPrivateNote {
+            stage = .idle
+        }
     }
 
     var availableUpdateVersion: String? {
@@ -221,6 +240,7 @@ final class VaultModel {
     }
 
     private var activeTask: Task<Void, Never>?
+    private var activeOperationId: UUID?
     private var scopedSourceURLs: [URL] = []
     private var ephemeralDirs: [URL] = []
 
@@ -300,6 +320,17 @@ final class VaultModel {
                 : "You still have undistributed Key PDFs open. Finish sharing or destroy them before switching modes."
             return
         }
+        if process == .open && hasInheritanceNoteDraft {
+            pendingNoteDiscardAction = .switchToOpen
+            return
+        }
+        performSwitchProcess(process)
+    }
+
+    private func performSwitchProcess(_ process: AppProcess) {
+        activeOperationId = nil
+        activeTask?.cancel()
+        activeTask = nil
         destroyAllEphemeralDirectories()
         clearSecrets()
         inheritanceInputMode = .files
@@ -310,16 +341,53 @@ final class VaultModel {
     }
 
     /// Safe reset entry point for keyboard/menu shortcuts: prompts for confirmation
-    /// instead of silently destroying undistributed Key PDFs.
+    /// instead of silently destroying undistributed Key PDFs or unsaved Private Notes.
     func requestReset() {
         if hasUndistributedKeys {
             showCancelConfirm = true
             return
         }
+        if hasInheritanceNoteDraft {
+            pendingNoteDiscardAction = .reset
+            return
+        }
         reset()
     }
 
+    func requestExitStandaloneCustomMode() {
+        if hasInheritanceNoteDraft {
+            pendingNoteDiscardAction = .exitStandalone
+            return
+        }
+        clearSecrets()
+        inheritanceInputMode = .files
+        standaloneCustomMode = false
+    }
+
+    func confirmPendingNoteDiscard() {
+        guard let action = pendingNoteDiscardAction else { return }
+        pendingNoteDiscardAction = nil
+        switch action {
+        case .reset:
+            reset()
+        case .exitStandalone:
+            clearSecrets()
+            inheritanceInputMode = .files
+            standaloneCustomMode = false
+            if case .lockingReady(let input) = stage, input.isPrivateNote {
+                stage = .idle
+            }
+        case .switchToOpen:
+            performSwitchProcess(.open)
+        }
+    }
+
+    func cancelPendingNoteDiscard() {
+        pendingNoteDiscardAction = nil
+    }
+
     func reset() {
+        activeOperationId = nil
         activeTask?.cancel()
         activeTask = nil
         destroyAllEphemeralDirectories()
@@ -331,6 +399,7 @@ final class VaultModel {
         sentKeyChecked = false
         chatDeletedChecked = false
         showCancelConfirm = false
+        pendingNoteDiscardAction = nil
         errorMessage = nil
         stage = .idle
     }
@@ -361,18 +430,22 @@ final class VaultModel {
     }
 
     func cancelWork() {
+        activeOperationId = nil
         activeTask?.cancel()
         activeTask = nil
         destroyAllEphemeralDirectories()
-        clearSecrets()
+        clearUnlockSecrets()
         stage = .idle
     }
 
     func cleanupOnQuit() {
+        activeOperationId = nil
         activeTask?.cancel()
+        activeTask = nil
         destroyAllEphemeralDirectories()
         releaseScopedSources()
         clearSecrets()
+        stage = .idle
     }
 
     func clearUnlockSecrets() {
@@ -647,14 +720,13 @@ final class VaultModel {
             }
             do {
                 let manifest = try BatonSetupManifest.load(fromSetupURL: setupLink)
+                destroyAllEphemeralDirectories()
+                clearInheritanceNoteBeforeManifestLoad()
                 if manifest.isPersonal {
                     personal.loadPersonalManifest(manifest)
                     NSApp.activate(ignoringOtherApps: true)
                     return
                 }
-                destroyAllEphemeralDirectories()
-                clearSecrets()
-                inheritanceInputMode = .files
                 setupManifest = manifest
                 inheritanceFlowSelected = true
                 standaloneCustomMode = false
@@ -690,12 +762,11 @@ final class VaultModel {
         if let setupURL = setupURLs.first {
             do {
                 let manifest = try BatonSetupManifest.load(from: setupURL)
+                clearInheritanceNoteBeforeManifestLoad()
                 if manifest.isPersonal {
                     personal.loadPersonalManifest(manifest)
                     return
                 }
-                clearSecrets()
-                inheritanceInputMode = .files
                 setupManifest = manifest
                 inheritanceFlowSelected = true
                 standaloneCustomMode = false
@@ -830,12 +901,11 @@ final class VaultModel {
             retainScopedSources([url])
             do {
                 let loaded = try BatonSetupManifest.load(from: url)
+                clearInheritanceNoteBeforeManifestLoad()
                 if loaded.isPersonal {
                     personal.loadPersonalManifest(loaded)
                     return
                 }
-                clearSecrets()
-                inheritanceInputMode = .files
                 setupManifest = loaded
                 inheritanceFlowSelected = true
                 standaloneCustomMode = false
@@ -935,11 +1005,17 @@ final class VaultModel {
     }
 
     func startUpdatingVaultWithCurrentNote() {
-        guard canProceedWithInheritanceNote,
-              let manifest = setupManifest,
+        guard canProceedWithInheritanceNote else { return }
+        guard let manifest = setupManifest,
               manifest.mode == .update,
               let publicKey = manifest.publicKey,
-              AgeCrypto.isValidPublicKey(publicKey) else { return }
+              AgeCrypto.isValidPublicKey(publicKey) else {
+            setError(
+                "This update setup is missing a valid vault public key. Download a fresh update setup from batonkeys.com and try again.",
+                action: .openBatonKeys
+            )
+            return
+        }
         let cleanName = ZipArchiveWriter.sanitizeNoteFilename(inheritanceNoteFilename)
         startUpdatingVault(
             input: .privateNote(text: inheritanceNoteText, filename: cleanName),
@@ -950,11 +1026,11 @@ final class VaultModel {
     }
 
     private func inspectForUnlock(url: URL, initialKeyFiles: [URL]) {
-        destroyAllEphemeralDirectories()
-        errorMessage = nil
-        clearSecrets()
         do {
             let summary = try Self.inspectVaultFile(at: url)
+            destroyAllEphemeralDirectories()
+            errorMessage = nil
+            clearSecrets()
             unlockMethod = .recoveryKeys
             stage = .unlockingReady(summary)
             if !initialKeyFiles.isEmpty {
@@ -962,7 +1038,6 @@ final class VaultModel {
             }
         } catch {
             errorMessage = error.localizedDescription
-            stage = .idle
         }
     }
 
@@ -1086,6 +1161,8 @@ final class VaultModel {
             totalFiles: totalFiles
         )
 
+        let opId = UUID()
+        activeOperationId = opId
         let model = self
         let lastUI = OSAllocatedUnfairLock<UInt64>(initialState: 0)
         activeTask = Task.detached(priority: .userInitiated) {
@@ -1103,6 +1180,7 @@ final class VaultModel {
                 }
             }
             do {
+                try Task.checkCancellation()
                 try fm.createDirectory(at: ephemeralDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
 
                 // 1. Generate fresh X25519/ML-KEM keypair in memory (private key never displayed or copied).
@@ -1125,6 +1203,7 @@ final class VaultModel {
                 switch input {
                 case .privateNote(let noteText, let noteFilename):
                     // Zero-disk plaintext path: UTF-8 -> in-memory ZIP -> in-memory age encrypt -> write ciphertext only.
+                    try Task.checkCancellation()
                     var noteData = Data(noteText.utf8)
                     defer { AgeCrypto.zeroizeData(&noteData) }
                     guard !noteData.isEmpty, noteData.count <= BatonZipLimits.maxPrivateNoteBytes else {
@@ -1133,9 +1212,11 @@ final class VaultModel {
                     let cleanName = ZipArchiveWriter.sanitizeNoteFilename(noteFilename)
                     var plainZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: cleanName, data: noteData)])
                     defer { AgeCrypto.zeroizeData(&plainZip) }
+                    try Task.checkCancellation()
                     let sealedData = try AgeCrypto.encrypt(plainZip, recipientPublicKey: kp.publicKey)
                     AgeCrypto.zeroizeData(&plainZip)
                     AgeCrypto.zeroizeData(&noteData)
+                    try Task.checkCancellation()
                     try sealedData.write(to: stagedArchiveURL, options: .atomic)
                     sealedBytes = UInt64(sealedData.count)
                     sealedFileCount = 1
@@ -1156,6 +1237,7 @@ final class VaultModel {
                             }
                             if shouldEmit {
                                 Task { @MainActor in
+                                    guard model.activeOperationId == opId else { return }
                                     model.stage = .working(
                                         mode: .creatingVault,
                                         fraction: progress.fraction * 0.55,
@@ -1168,7 +1250,9 @@ final class VaultModel {
                         }
                     )
 
+                    try Task.checkCancellation()
                     await MainActor.run {
+                        guard model.activeOperationId == opId else { return }
                         model.stage = .working(
                             mode: .creatingVault,
                             fraction: 0.60,
@@ -1194,7 +1278,7 @@ final class VaultModel {
                             }
                             if shouldEmit {
                                 Task { @MainActor in
-                                    guard case .working(mode: .creatingVault, _, _, _, _) = model.stage else { return }
+                                    guard model.activeOperationId == opId else { return }
                                     model.stage = .working(
                                         mode: .creatingVault,
                                         fraction: 0.55 + frac * 0.30,
@@ -1213,7 +1297,9 @@ final class VaultModel {
                 }
 
                 // 4. Split private key into DMS3 Shamir shares & run full quorum self-test.
+                try Task.checkCancellation()
                 await MainActor.run {
+                    guard model.activeOperationId == opId else { return }
                     model.stage = .working(
                         mode: .creatingVault,
                         fraction: 0.88,
@@ -1233,7 +1319,9 @@ final class VaultModel {
                 ShamirSecretSharing.zeroize(&secretBytes)
 
                 // 5. Render ephemeral A4 Key PDFs inside private sandbox temp dir (mode 0600).
+                try Task.checkCancellation()
                 await MainActor.run {
+                    guard model.activeOperationId == opId else { return }
                     model.stage = .working(
                         mode: .creatingVault,
                         fraction: 0.95,
@@ -1271,7 +1359,7 @@ final class VaultModel {
                 }
 
                 // 6. All recovery PDFs and quorum self-tests succeeded — publish into user-selected archiveURL.
-                if Task.isCancelled { throw CancellationError() }
+                try Task.checkCancellation()
                 try AgeCrypto.publishStagedFile(from: stagedArchiveURL, to: archiveURL)
 
                 completed = true
@@ -1286,17 +1374,29 @@ final class VaultModel {
                     keyFiles: keyFiles
                 )
                 await MainActor.run {
+                    guard model.activeOperationId == opId else { return }
+                    model.activeOperationId = nil
                     model.ephemeralDirs.append(ephemeralDir)
                     model.releaseScopedSources()
                     model.clearSecrets()
                     model.stage = .vaultCreatedDone(finalResult)
                 }
             } catch is CancellationError {
-                await MainActor.run { model.stage = .lockingReady(input) }
+                await MainActor.run {
+                    guard model.activeOperationId == opId else { return }
+                    model.activeOperationId = nil
+                    model.stage = .lockingReady(input)
+                }
             } catch ZipWriteError.cancelled {
-                await MainActor.run { model.stage = .lockingReady(input) }
+                await MainActor.run {
+                    guard model.activeOperationId == opId else { return }
+                    model.activeOperationId = nil
+                    model.stage = .lockingReady(input)
+                }
             } catch {
                 await MainActor.run {
+                    guard model.activeOperationId == opId else { return }
+                    model.activeOperationId = nil
                     model.errorMessage = error.localizedDescription
                     model.stage = .lockingReady(input)
                 }
@@ -1332,6 +1432,8 @@ final class VaultModel {
             totalFiles: totalFiles
         )
 
+        let opId = UUID()
+        activeOperationId = opId
         let model = self
         let lastUI = OSAllocatedUnfairLock<UInt64>(initialState: 0)
         activeTask = Task.detached(priority: .userInitiated) {
@@ -1345,11 +1447,13 @@ final class VaultModel {
                 try? fm.removeItem(at: stagedArchiveURL)
             }
             do {
+                try Task.checkCancellation()
                 let sealedBytes: UInt64
                 let sealedFileCount: Int
 
                 switch input {
                 case .privateNote(let noteText, let noteFilename):
+                    try Task.checkCancellation()
                     var noteData = Data(noteText.utf8)
                     defer { AgeCrypto.zeroizeData(&noteData) }
                     guard !noteData.isEmpty, noteData.count <= BatonZipLimits.maxPrivateNoteBytes else {
@@ -1358,9 +1462,11 @@ final class VaultModel {
                     let cleanName = ZipArchiveWriter.sanitizeNoteFilename(noteFilename)
                     var plainZip = try ZipArchiveWriter.writePlainInMemory(entries: [(name: cleanName, data: noteData)])
                     defer { AgeCrypto.zeroizeData(&plainZip) }
+                    try Task.checkCancellation()
                     let sealedData = try AgeCrypto.encrypt(plainZip, recipientPublicKey: publicKey)
                     AgeCrypto.zeroizeData(&plainZip)
                     AgeCrypto.zeroizeData(&noteData)
+                    try Task.checkCancellation()
                     try sealedData.write(to: stagedArchiveURL, options: .atomic)
                     sealedBytes = UInt64(sealedData.count)
                     sealedFileCount = 1
@@ -1381,6 +1487,7 @@ final class VaultModel {
                             }
                             if shouldEmit {
                                 Task { @MainActor in
+                                    guard model.activeOperationId == opId else { return }
                                     model.stage = .working(
                                         mode: .updatingVault,
                                         fraction: progress.fraction * 0.60,
@@ -1393,11 +1500,13 @@ final class VaultModel {
                         }
                     )
 
+                    try Task.checkCancellation()
                     try AgeCrypto.encryptFile(
                         inputURL: tempZipURL,
                         outputURL: stagedArchiveURL,
                         recipientPublicKey: publicKey,
                         progress: { frac in
+                            guard !Task.isCancelled else { return }
                             let now = DispatchTime.now().uptimeNanoseconds
                             let shouldEmit = lastUI.withLock { prev -> Bool in
                                 if frac >= 1.0 || now &- prev >= 50_000_000 {
@@ -1408,6 +1517,7 @@ final class VaultModel {
                             }
                             if shouldEmit {
                                 Task { @MainActor in
+                                    guard model.activeOperationId == opId else { return }
                                     model.stage = .working(
                                         mode: .updatingVault,
                                         fraction: 0.60 + frac * 0.40,
@@ -1425,6 +1535,7 @@ final class VaultModel {
                     Self.zeroAndUnlink(tempZipURL)
                 }
 
+                try Task.checkCancellation()
                 try AgeCrypto.publishStagedFile(from: stagedArchiveURL, to: archiveURL)
 
                 let result = VaultUpdatedResult(
@@ -1434,16 +1545,28 @@ final class VaultModel {
                     fileCount: sealedFileCount
                 )
                 await MainActor.run {
+                    guard model.activeOperationId == opId else { return }
+                    model.activeOperationId = nil
                     model.releaseScopedSources()
                     model.clearSecrets()
                     model.stage = .vaultUpdatedDone(result)
                 }
             } catch is CancellationError {
-                await MainActor.run { model.stage = returnStageOnCancel }
+                await MainActor.run {
+                    guard model.activeOperationId == opId else { return }
+                    model.activeOperationId = nil
+                    model.stage = returnStageOnCancel
+                }
             } catch ZipWriteError.cancelled {
-                await MainActor.run { model.stage = returnStageOnCancel }
+                await MainActor.run {
+                    guard model.activeOperationId == opId else { return }
+                    model.activeOperationId = nil
+                    model.stage = returnStageOnCancel
+                }
             } catch {
                 await MainActor.run {
+                    guard model.activeOperationId == opId else { return }
+                    model.activeOperationId = nil
                     model.errorMessage = error.localizedDescription
                     model.stage = returnStageOnCancel
                 }

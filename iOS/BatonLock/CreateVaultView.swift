@@ -176,12 +176,12 @@ struct CreateVaultView: View {
             isPresented: $showReturnPreviousConfirm,
             titleVisibility: .visible
         ) {
-            Button("Discard & choose files again", role: .destructive) {
+            Button("Discard & choose contents again", role: .destructive) {
                 model.returnToPreviousStep()
             }
             Button("Keep going", role: .cancel) {}
         } message: {
-            Text("This clears the encrypted file and local recovery key PDFs generated in this step so you can choose different files.")
+            Text("This clears the encrypted file and local recovery key PDFs generated in this step so you can choose different contents. Any Private Note already sealed cannot be restored here.")
         }
         .confirmationDialog(
             "Discard keys and start over?",
@@ -499,7 +499,7 @@ struct CreateVaultView: View {
                     if model.hasNoteDraft {
                         inheritanceCrossTabWarningIOS(
                             title: "Private Note won’t be included.",
-                            body: "Vaults hold either files or a note—not both. Encrypting here includes only your selected files.",
+                            body: "Vaults hold either files or a note—not both. Encrypting here includes only your selected files and discards the unsaved note.",
                             clearLabel: "Clear note"
                         ) {
                             model.clearNoteDraft()
