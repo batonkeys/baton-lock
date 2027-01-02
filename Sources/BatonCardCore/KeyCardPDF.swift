@@ -1200,8 +1200,9 @@ enum KeyCardText {
             ("What this is",
              "Key \(keyIndex) of \(totalKeys) for \(vaultName). This key can’t open the vault alone. It takes \(rule) from Set \(setId), and a copy of the locked vault file."),
             ("Keep it safe",
-             "Keep each key in a different place, such as a safe at home, a bank box, or with someone you trust. Don’t send keys by email."
-                + (needsAll ? " Every key is needed, so don’t lose any of them." : " Then nobody who finds one key can open the vault.")),
+             "Keep each key in a different place, such as a safe at home, a bank box, or with someone you trust. "
+                + (needsAll ? "Every key is needed, so don’t lose any of them." : "Then nobody who finds one key can open the vault.")
+                + " Don’t send keys by email."),
             ("How to open the vault",
              "Go to batonkeys.com/recovery or use the free Baton Lock app. Add \(rule), then choose the locked vault file. Its name ends in .zip.age. The update check code above is only for changing what’s in the vault."),
             ("If batonkeys.com is gone", stillWorks),
