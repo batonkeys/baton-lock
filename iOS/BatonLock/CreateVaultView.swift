@@ -234,21 +234,6 @@ struct CreateVaultView: View {
                         onStartPersonal()
                     }
                 }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Have a .batonsetup file from batonkeys.com?")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(Heirloom.ink)
-                    Button {
-                        showSetupImporter = true
-                    } label: {
-                        Label("Choose .batonsetup file", systemImage: "doc.badge.plus")
-                    }
-                    .buttonStyle(VellumPillButtonStyle(fullWidth: true))
-                }
-                .padding(14)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Heirloom.vellum))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Heirloom.stoneLine, lineWidth: 1))
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     if onStartPersonal != nil {

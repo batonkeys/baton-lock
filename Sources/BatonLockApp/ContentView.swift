@@ -694,33 +694,6 @@ struct ContentView: View {
                 }
             }
             .frame(maxHeight: .infinity)
-
-            ClickableDropArea(isTargeted: model.isTargeted, cornerRadius: 12, dash: [5, 4], action: { model.chooseSetupManifest() }) {
-                HStack(spacing: 10) {
-                    Image(systemName: model.isTargeted ? "arrow.down.doc.fill" : "doc.badge.arrow.up")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Heirloom.emerald)
-                    Text(model.isTargeted
-                         ? "Release to load your .batonsetup file"
-                         : "Have a .batonsetup file from batonkeys.com? Drop it here")
-                        .font(.system(size: 12))
-                        .foregroundStyle(model.isTargeted ? Heirloom.ink : Heirloom.muted)
-                        .lineLimit(1)
-                    if !model.isTargeted {
-                        Text("or")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Heirloom.muted)
-                        Text("choose a file…")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Heirloom.emerald)
-                            .underline()
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
-            }
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
