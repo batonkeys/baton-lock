@@ -225,7 +225,29 @@ final class VaultModel {
     // MARK: - Lifecycle & Secure Cleanup
 
     func switchProcess(_ process: AppProcess) {
-        guard process != activeProcess else { return }
+        if personal.isActive {
+            if personal.isSealing || personal.hasPendingKeys {
+                errorMessage = personal.isSealing
+                    ? "Wait for the current Personal Vault to finish sealing before switching modes."
+                    : "Save or clear your pending Personal Vault Key PDFs before switching modes."
+                return
+            }
+            personal.resetInputs()
+            personal.isActive = false
+            personal.hostedManifest = nil
+            errorMessage = nil
+            activeProcess = process
+            inheritanceFlowSelected = false
+            stage = .idle
+            return
+        }
+        if process == activeProcess {
+            if process == .lock, case .idle = stage, setupManifest == nil, !standaloneCustomMode, inheritanceFlowSelected {
+                inheritanceFlowSelected = false
+                errorMessage = nil
+            }
+            return
+        }
         if isWorking || hasUndistributedKeys {
             errorMessage = isWorking
                 ? "Please wait for the current vault operation to finish before switching modes."

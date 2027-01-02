@@ -916,23 +916,30 @@ struct PersonalVaultStudioView: View {
     private var configureView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("PERSONAL VAULT · OFFLINE N-OF-M")
-                            .font(.system(size: 10, weight: .semibold))
-                            .tracking(1.0)
-                            .foregroundStyle(Heirloom.brass)
-                        Text("Create a Personal Vault")
-                            .font(Heirloom.serif(19, weight: .semibold))
-                            .foregroundStyle(Heirloom.ink)
-                    }
-                    Spacer()
-                    Button("Back") {
+                VStack(alignment: .leading, spacing: 2) {
+                    Button {
                         model.resetInputs()
                         model.isActive = false
                         onClose()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text("Back")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundStyle(Heirloom.muted)
                     }
-                    .buttonStyle(VellumPillButtonStyle())
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 4)
+
+                    Text("PERSONAL VAULT · OFFLINE N-OF-M")
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(1.0)
+                        .foregroundStyle(Heirloom.brass)
+                    Text("Create a Personal Vault")
+                        .font(Heirloom.serif(19, weight: .semibold))
+                        .foregroundStyle(Heirloom.ink)
                 }
 
                 Text("Any n of m keys unlock this vault. No check-ins or heir delivery—keep a copy of the encrypted .zip.age file alongside your distributed keys.")
@@ -1029,24 +1036,34 @@ struct PersonalVaultStudioView: View {
                         }
                     }
                 } else {
-                    HStack {
-                        if let sel = model.selectedFiles {
-                            Text("\(sel.sourceLabel) · \(sel.items.count) \(sel.items.count == 1 ? "file" : "files")")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(Heirloom.ink)
-                        } else {
-                            Text("No files selected yet")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Heirloom.muted)
+                    Button {
+                        model.chooseFilesToSeal()
+                    } label: {
+                        HStack {
+                            if let sel = model.selectedFiles {
+                                Text("\(sel.sourceLabel) · \(sel.items.count) \(sel.items.count == 1 ? "file" : "files")")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(Heirloom.ink)
+                            } else {
+                                Text("Click to choose a folder or files…")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Heirloom.muted)
+                            }
+                            Spacer()
+                            Text(model.selectedFiles == nil ? "Choose…" : "Change…")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Heirloom.emerald)
                         }
-                        Spacer()
-                        Button("Choose Folder or Files…") {
-                            model.chooseFilesToSeal()
-                        }
-                        .buttonStyle(VellumPillButtonStyle())
+                        .padding(12)
+                        .frame(maxWidth: .infinity)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Heirloom.parchment))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Heirloom.stoneLine, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                        )
+                        .contentShape(Rectangle())
                     }
-                    .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Heirloom.parchment))
+                    .buttonStyle(.plain)
                 }
 
                 Button {

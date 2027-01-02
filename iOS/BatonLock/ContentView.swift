@@ -173,7 +173,7 @@ struct ContentView: View {
             } label: {
                 BadgePill(
                     icon: "lock.shield.fill",
-                    text: "No Network",
+                    text: "Offline",
                     tint: Heirloom.emerald,
                     bg: Heirloom.emeraldSoft,
                     border: Heirloom.emeraldLine

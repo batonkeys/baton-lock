@@ -55,7 +55,7 @@ struct ContentView: View {
                     .padding(.vertical, 12)
             }
         }
-        .frame(width: 550, height: 590)
+        .frame(width: 580, height: 650)
         .onDrop(of: [.fileURL], isTargeted: $model.isTargeted) { providers in
             handleDrop(providers: providers)
         }
@@ -82,7 +82,7 @@ struct ContentView: View {
                 Text("Baton Lock")
                     .font(Heirloom.serif(19, weight: .semibold))
                     .foregroundStyle(Heirloom.ink)
-                Text("Offline Vault & Key Studio for Baton Keys")
+                Text("Offline Split-Key Vault Studio")
                     .font(.system(size: 11.5, weight: .regular))
                     .foregroundStyle(Heirloom.muted)
             }
@@ -94,7 +94,7 @@ struct ContentView: View {
             } label: {
                 BadgePill(
                     icon: "lock.shield.fill",
-                    text: "No Network",
+                    text: "Offline",
                     tint: Heirloom.emerald,
                     bg: Heirloom.emeraldSoft,
                     border: Heirloom.emeraldLine
@@ -301,6 +301,7 @@ struct ContentView: View {
                 if model.personal.isActive {
                     PersonalVaultStudioView(model: model.personal) {
                         model.activeProcess = .lock
+                        model.inheritanceFlowSelected = false
                     }
                 } else {
                     switch model.stage {
@@ -332,7 +333,12 @@ struct ContentView: View {
     // MARK: - Stage 1: Two Clear Processes (Create Vault | Open Vault)
 
     private var showTopSwitcher: Bool {
-        if model.personal.isActive { return false }
+        if model.personal.isActive {
+            if case .configure = model.personal.stage {
+                return true
+            }
+            return false
+        }
         if case .idle = model.stage, !(model.activeProcess == .lock && model.setupManifest != nil) {
             return true
         }
@@ -450,8 +456,10 @@ struct ContentView: View {
             dropZoneBox(
                 icon: model.isTargeted ? "arrow.down.doc.fill" : "folder.badge.plus",
                 title: model.isTargeted ? "Release to seal folder" : (isUpdate ? "Drop your updated folder here" : "Drop your vault folder here"),
-                subtitle: "Everything inside is encrypted locally on this Mac—even filenames are hidden."
-            )
+                subtitle: "Everything inside is encrypted locally on this Mac—even filenames are hidden. Click anywhere here to choose files."
+            ) {
+                model.chooseItemsToLock()
+            }
 
             Button {
                 model.chooseItemsToLock()
@@ -556,8 +564,10 @@ struct ContentView: View {
                 dropZoneBox(
                     icon: model.isTargeted ? "arrow.down.doc.fill" : "folder.badge.plus",
                     title: model.isTargeted ? "Release to seal" : "Drop a folder to seal\ninto a standalone vault",
-                    subtitle: "Creates an encrypted .zip.age vault and custom split recovery Key PDFs."
-                )
+                    subtitle: "Creates an encrypted .zip.age vault and custom split recovery Key PDFs. Click anywhere here to choose files."
+                ) {
+                    model.chooseItemsToLock()
+                }
 
                 Button {
                     model.chooseItemsToLock()
@@ -570,71 +580,36 @@ struct ContentView: View {
                 vaultTypeChooserView
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .center) {
-                        Text("STEP 1 OF 4 · ON BATONKEYS.COM")
-                            .font(.system(size: 10, weight: .semibold))
-                            .tracking(1.0)
-                            .foregroundStyle(Heirloom.brass)
-                        Spacer()
-                        Button {
-                            model.inheritanceFlowSelected = false
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "chevron.left")
-                                    .font(.system(size: 10, weight: .semibold))
-                                Text("Change vault type")
-                                    .font(.system(size: 11.5, weight: .medium))
-                            }
-                            .foregroundStyle(Heirloom.muted)
+                    Button {
+                        model.inheritanceFlowSelected = false
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text("Back")
+                                .font(.system(size: 12, weight: .medium))
                         }
-                        .buttonStyle(.plain)
+                        .foregroundStyle(Heirloom.muted)
                     }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 2)
+
+                    Text("STEP 1 OF 4 · LOAD A BATONKEYS.COM SETUP FILE")
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(1.0)
+                        .foregroundStyle(Heirloom.brass)
                     Text("Start your vault setup on batonkeys.com")
                         .font(Heirloom.serif(21, weight: .semibold))
                         .foregroundStyle(Heirloom.ink)
-                    Text("Create your vault setup in your browser and click Send setup to Baton Lock—your trustees load here automatically, while your decryption key and files never touch the internet.")
+                    Text("Create your vault setup on [batonkeys.com ↗](https://batonkeys.com/sets/new/baton-lock) and click Send setup to Baton Lock—your trustees load here automatically, or drop your .batonsetup file below.")
                         .font(.system(size: 13))
                         .foregroundStyle(Heirloom.muted)
+                        .tint(Heirloom.emerald)
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Button {
-                    model.openBatonKeysSetupInBrowser()
-                } label: {
-                    Text("Open batonkeys.com ↗")
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .buttonStyle(EmeraldPillButtonStyle())
-                .padding(.top, 4)
-
-                HStack(spacing: 10) {
-                    Rectangle()
-                        .fill(Heirloom.stoneLine)
-                        .frame(height: 1)
-                    Text("THEN LOAD A SETUP FILE")
-                        .font(.system(size: 10, weight: .semibold))
-                        .tracking(1.0)
-                        .foregroundStyle(Heirloom.brass)
-                        .fixedSize()
-                    Rectangle()
-                        .fill(Heirloom.stoneLine)
-                        .frame(height: 1)
-                }
-                .padding(.vertical, 6)
-
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(model.isTargeted ? Heirloom.emeraldSoft : Heirloom.parchment.opacity(0.65))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(
-                                    model.isTargeted ? Heirloom.emerald : Heirloom.stoneLine,
-                                    style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])
-                                )
-                        )
-
+                ClickableDropArea(isTargeted: model.isTargeted, action: { model.chooseSetupManifest() }) {
                     VStack(spacing: 12) {
                         ZStack {
                             Circle()
@@ -660,13 +635,10 @@ struct ContentView: View {
                                     Text("or")
                                         .font(.system(size: 12.5))
                                         .foregroundStyle(Heirloom.muted)
-                                    Button("choose a file…") {
-                                        model.chooseSetupManifest()
-                                    }
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(Heirloom.emerald)
-                                    .underline()
-                                    .buttonStyle(.plain)
+                                    Text("choose a file…")
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundStyle(Heirloom.emerald)
+                                        .underline()
                                 }
                             }
                         }
@@ -723,43 +695,32 @@ struct ContentView: View {
             }
             .frame(maxHeight: .infinity)
 
-            HStack(spacing: 10) {
-                Image(systemName: model.isTargeted ? "arrow.down.doc.fill" : "doc.badge.arrow.up")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Heirloom.emerald)
-                Text(model.isTargeted
-                     ? "Release to load your .batonsetup file"
-                     : "Have a .batonsetup file from batonkeys.com? Drop it here")
-                    .font(.system(size: 12))
-                    .foregroundStyle(model.isTargeted ? Heirloom.ink : Heirloom.muted)
-                    .lineLimit(1)
-                if !model.isTargeted {
-                    Text("or")
+            ClickableDropArea(isTargeted: model.isTargeted, cornerRadius: 12, dash: [5, 4], action: { model.chooseSetupManifest() }) {
+                HStack(spacing: 10) {
+                    Image(systemName: model.isTargeted ? "arrow.down.doc.fill" : "doc.badge.arrow.up")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Heirloom.emerald)
+                    Text(model.isTargeted
+                         ? "Release to load your .batonsetup file"
+                         : "Have a .batonsetup file from batonkeys.com? Drop it here")
                         .font(.system(size: 12))
-                        .foregroundStyle(Heirloom.muted)
-                    Button("choose a file…") {
-                        model.chooseSetupManifest()
+                        .foregroundStyle(model.isTargeted ? Heirloom.ink : Heirloom.muted)
+                        .lineLimit(1)
+                    if !model.isTargeted {
+                        Text("or")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Heirloom.muted)
+                        Text("choose a file…")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Heirloom.emerald)
+                            .underline()
                     }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Heirloom.emerald)
-                    .underline()
-                    .buttonStyle(.plain)
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(model.isTargeted ? Heirloom.emeraldSoft : Heirloom.parchment.opacity(0.6))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(
-                        model.isTargeted ? Heirloom.emerald : Heirloom.stoneLine,
-                        style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])
-                    )
-            )
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -858,8 +819,10 @@ struct ContentView: View {
             dropZoneBox(
                 icon: model.isTargeted ? "arrow.down.doc.fill" : "key.horizontal.fill",
                 title: model.isTargeted ? "Release to inspect" : "Drop an encrypted vault\nand recovery Key PDFs",
-                subtitle: "Combines recovery keys in memory and unlocks your vault privately on this Mac—no internet, no clipboard."
-            )
+                subtitle: "Combines recovery keys in memory and unlocks your vault privately on this Mac—no internet, no clipboard. Click anywhere here to choose a vault."
+            ) {
+                model.chooseArchiveToUnlock()
+            }
 
             HStack(spacing: 10) {
                 Button {
@@ -896,18 +859,8 @@ struct ContentView: View {
         }
     }
 
-    private func dropZoneBox(icon: String, title: String, subtitle: String) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(model.isTargeted ? Heirloom.emeraldSoft : Heirloom.parchment.opacity(0.65))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(
-                            model.isTargeted ? Heirloom.emerald : Heirloom.stoneLine,
-                            style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])
-                        )
-                )
-
+    private func dropZoneBox(icon: String, title: String, subtitle: String, onTap: (() -> Void)? = nil) -> some View {
+        ClickableDropArea(isTargeted: model.isTargeted, action: onTap) {
             VStack(spacing: 14) {
                 ZStack {
                     Circle()
@@ -2229,6 +2182,59 @@ struct ContentView: View {
                     continuation.resume(returning: nil)
                 }
             }
+        }
+    }
+}
+
+private struct ClickableDropArea<Content: View>: View {
+    let isTargeted: Bool
+    var cornerRadius: CGFloat = 14
+    var dash: [CGFloat] = [6, 5]
+    let action: (() -> Void)?
+    @ViewBuilder let content: () -> Content
+
+    @State private var isHovering = false
+
+    var body: some View {
+        let active = isTargeted || (isHovering && action != nil)
+        let box = ZStack {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(isTargeted ? Heirloom.emeraldSoft : (active ? Heirloom.emeraldSoft.opacity(0.45) : Heirloom.parchment.opacity(0.65)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(
+                            active ? Heirloom.emerald : Heirloom.stoneLine,
+                            style: StrokeStyle(lineWidth: 1.5, dash: dash)
+                        )
+                )
+            content()
+        }
+        .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .onHover { hovering in
+            guard action != nil else { return }
+            if hovering != isHovering {
+                isHovering = hovering
+                if hovering {
+                    NSCursor.pointingHand.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
+        }
+        .onDisappear {
+            if isHovering {
+                isHovering = false
+                NSCursor.pop()
+            }
+        }
+
+        if let action {
+            Button(action: action) {
+                box
+            }
+            .buttonStyle(.plain)
+        } else {
+            box
         }
     }
 }

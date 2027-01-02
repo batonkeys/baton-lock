@@ -448,7 +448,7 @@ struct AboutSheet: View {
                                 .foregroundStyle(Heirloom.muted)
                         }
 
-                        Text("Offline vault studio & recovery key unlocker for Baton Keys.")
+                        Text("Offline split-key vault studio for Personal and Baton Keys Inheritance vaults.")
                             .font(.system(size: 15))
                             .foregroundStyle(Heirloom.muted)
                             .multilineTextAlignment(.center)
