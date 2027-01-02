@@ -1433,7 +1433,7 @@ final class VaultModel {
     func saveUnlockedNoteToDisk(_ note: InMemoryNote) {
         let panel = NSSavePanel()
         panel.title = "Save Unlocked Note"
-        panel.nameFieldStringValue = ZipArchiveWriter.sanitizeNoteFilename(note.filename)
+        panel.nameFieldStringValue = ZipArchiveWriter.sanitizeNoteFilename((note.filename as NSString).lastPathComponent)
         panel.allowedContentTypes = [.plainText]
         if panel.runModal() == .OK, let dst = panel.url {
             do {

@@ -1656,12 +1656,20 @@ struct ContentView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
-                    Text("\(doneCount) of \(keys.count) done")
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Heirloom.muted)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(Heirloom.stoneSoft))
+                    VStack(alignment: .trailing, spacing: 6) {
+                        Text("\(doneCount) of \(keys.count) done")
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(Heirloom.muted)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(Heirloom.stoneSoft))
+                        Button("Review safety guide") {
+                            model.distributionBriefingAcknowledged = false
+                        }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Heirloom.emerald)
+                        .buttonStyle(.plain)
+                    }
                 }
 
                 // Holder progress pill strip
@@ -1736,7 +1744,7 @@ struct ContentView: View {
                             draggableFileCard(
                                 icon: "key.fill",
                                 title: cur.filename,
-                                subtitle: "Drag into Signal, WhatsApp, or blue-bubble iMessage — never Mail",
+                                subtitle: "Drag to Signal, WhatsApp, or blue iMessage",
                                 isEmerald: true,
                                 url: cur.url
                             )
@@ -1797,13 +1805,6 @@ struct ContentView: View {
                     .foregroundStyle(Heirloom.crimson)
                     .buttonStyle(.plain)
 
-                    Button("· Review safety guide") {
-                        model.distributionBriefingAcknowledged = false
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Heirloom.emerald)
-                    .buttonStyle(.plain)
-
                     Spacer()
 
                     if cur.destroyed {
@@ -1811,13 +1812,17 @@ struct ContentView: View {
                             model.advanceToNextUndestroyedKey()
                         }
                         .buttonStyle(EmeraldPillButtonStyle())
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     } else {
                         Button {
                             model.destroyCurrentKeyAndAdvance()
                         } label: {
                             Text(remainingCount > 1 ? "Clear local copy & next →" : "Clear local copy & finish →")
+                                .lineLimit(1)
                         }
                         .buttonStyle(EmeraldPillButtonStyle())
+                        .fixedSize(horizontal: true, vertical: false)
                         .disabled(!canAdvance)
                     }
                 }
