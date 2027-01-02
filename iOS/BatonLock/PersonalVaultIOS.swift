@@ -642,6 +642,7 @@ struct PersonalVaultIOSView: View {
     @State private var archiveExportTarget: ArchiveExportURL?
     @State private var shareTarget: ShareTarget?
     @State private var showClearConfirm = false
+    @State private var showReceiptInfo = false
 
     var body: some View {
         ZStack {
@@ -716,6 +717,29 @@ struct PersonalVaultIOSView: View {
                     break
                 }
             }
+        }
+        .sheet(isPresented: $showReceiptInfo) {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("What is the vault receipt?")
+                        .font(Heirloom.serif(22, weight: .semibold))
+                        .foregroundStyle(Heirloom.ink)
+                    Text("An optional, non-secret metadata file (.batonsetup) with no keys or vault contents. Use it to host and monitor this vault on batonkeys.com (redundant storage and automatic integrity checks), or drop it back into Baton Lock later to update your vault’s contents without printing new keys.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Heirloom.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Heirloom.parchment.ignoresSafeArea())
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showReceiptInfo = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium])
         }
         .alert("Clear local copies?", isPresented: $showClearConfirm) {
             Button("Keep Working", role: .cancel) {}
@@ -1011,14 +1035,28 @@ struct PersonalVaultIOSView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Heirloom.stoneLine, lineWidth: 1))
             }
 
-            Button {
-                if let r = model.buildReceiptURL(for: session) {
-                    shareTarget = .receipt(r)
+            HStack(spacing: 8) {
+                Button {
+                    if let r = model.buildReceiptURL(for: session) {
+                        shareTarget = .receipt(r)
+                    }
+                } label: {
+                    Label("Save Vault Receipt (.batonsetup)", systemImage: "doc.badge.gearshape")
                 }
-            } label: {
-                Label("Save Update Receipt (.batonsetup)", systemImage: "doc.badge.gearshape")
+                .buttonStyle(VellumPillButtonStyle(fullWidth: true))
+
+                Button {
+                    showReceiptInfo = true
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(Heirloom.muted)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("What is the vault receipt?")
             }
-            .buttonStyle(VellumPillButtonStyle(fullWidth: true))
 
             let canFinishSafely = session.archiveExported || session.uploadConfirmed
             Button {

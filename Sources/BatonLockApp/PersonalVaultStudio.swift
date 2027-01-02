@@ -967,6 +967,7 @@ struct HardenedNoteTextView: NSViewRepresentable {
 struct PersonalVaultStudioView: View {
     @Bindable var model: PersonalVaultModel
     var onClose: () -> Void
+    @State private var showReceiptInfo = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1361,8 +1362,34 @@ struct PersonalVaultStudioView: View {
                         Button("Save All PDFs…") { model.saveAllKeyCopies(session: session) }
                             .buttonStyle(VellumPillButtonStyle())
                         Spacer(minLength: 0)
-                        Button("Save Receipt…") { model.saveReceiptFile(session: session) }
-                            .buttonStyle(VellumPillButtonStyle())
+                        HStack(spacing: 5) {
+                            Button("Save Receipt…") { model.saveReceiptFile(session: session) }
+                                .buttonStyle(VellumPillButtonStyle())
+                            Button {
+                                showReceiptInfo.toggle()
+                            } label: {
+                                Image(systemName: "info.circle")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(Heirloom.muted)
+                            }
+                            .buttonStyle(.plain)
+                            .help("What is the vault receipt?")
+                            .popover(isPresented: $showReceiptInfo, arrowEdge: .top) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("What is the vault receipt?")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Heirloom.ink)
+                                    Text("An optional, non-secret metadata file (.batonsetup) with no keys or vault contents. Use it to host and monitor this vault on batonkeys.com (redundant storage and automatic integrity checks), or drop it back into Baton Lock later to update your vault’s contents without printing new keys.")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Heirloom.muted)
+                                        .lineSpacing(3)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .padding(14)
+                                .frame(width: 300)
+                                .background(Heirloom.vellum)
+                            }
+                        }
                     }
 
                     DisclosureGroup("Vault public key & digest (non-secret)", isExpanded: $model.showPublicKey) {
@@ -1379,8 +1406,9 @@ struct PersonalVaultStudioView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Heirloom.muted)
                 }
-                .padding(.trailing, 2)
+                .padding(.trailing, 4)
             }
+            .scrollIndicators(.visible)
             .frame(maxHeight: .infinity)
 
             Button {
